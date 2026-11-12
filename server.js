@@ -2,15 +2,44 @@
 
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 const {
   EiscpClient,
   probeTcp,
   wakeOnLan,
+  discoverEiscp,
   INPUTS,
+  LISTENING_MODES,
+  NETWORK_SERVICES,
   DEFAULT_PORT,
   hex2,
   tonePart,
 } = require('./eiscp');
+
+// --- Info build ------------------------------------------------------------
+// Servono a capire se l'app in esecuzione è l'ultima versione: la versione
+// arriva da package.json, la data di build dalla mtime più recente dei file
+// serviti (che corrisponde alla copia effettuata durante la build Tauri).
+const BUILD_INFO = (() => {
+  let version = '0.0.0';
+  try {
+    version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version || version;
+  } catch (_) { /* usa il valore di default */ }
+  let buildTime = null;
+  try {
+    const files = [
+      __filename,
+      path.join(__dirname, 'eiscp.js'),
+      path.join(__dirname, 'public', 'index.html'),
+    ];
+    const times = files.map((file) => {
+      try { return fs.statSync(file).mtimeMs; } catch (_) { return 0; }
+    });
+    const latest = Math.max.apply(null, times);
+    if (latest) buildTime = new Date(latest).toISOString();
+  } catch (_) { /* build time non disponibile */ }
+  return { version, buildTime, node: process.version };
+})();
 
 const HTTP_PORT = process.env.HTTP_PORT ? Number(process.env.HTTP_PORT) : 3000;
 let deviceHost = process.env.DEVICE_HOST || '192.168.100.6';
@@ -92,6 +121,11 @@ client.on('log', (l) => broadcast('log', l));
 // può aprirsi mentre il dispositivo è momentaneamente irraggiungibile),
 // quindi lo orchestra il server, con retry finché la lista non è completa.
 const LIST_INPUTS = ['2A', '2B', '2C'];
+// Sorgenti con trasporto continuo (NET/USB/AirPlay): supportano ricerca
+// avanti/indietro, repeat e shuffle.
+const MEDIA_INPUTS = ['2B', '29', '2A', '2C', '2D'];
+// Il lettore CD integrato supporta repeat e shuffle (ma non la ricerca).
+const REPEAT_INPUTS = MEDIA_INPUTS.concat(['23']);
 const LIST_RETRY_MS = 4000;
 let listLoadTimer = null;
 let listRequestPending = false;
@@ -157,6 +191,28 @@ client.on('status', (s) => {
   if (s.connected && isListInput() && !client.state.listComplete) {
     scheduleFullList(1200, true);
   }
+});
+
+// Info dispositivo: modello e area arrivano via UDP con ECNQSTN. La richiesta
+// gira una volta per connessione, in background, senza bloccare l'avvio.
+let deviceInfoRequested = false;
+client.on('status', (s) => {
+  if (!s.connected) {
+    deviceInfoRequested = false;
+    return;
+  }
+  if (deviceInfoRequested) return;
+  deviceInfoRequested = true;
+  discoverEiscp({ timeout: 800, targets: [deviceHost] })
+    .then((devices) => {
+      const info = devices.find((d) => d.host === deviceHost) || devices[0];
+      if (!info) return;
+      client.state.deviceModel = info.model || null;
+      client.state.deviceArea = info.area || null;
+      client.logLine('out', 'Device: ' + info.model + (info.area ? ' (' + info.area + ')' : ''));
+      client.emit('state', client.state);
+    })
+    .catch(() => {});
 });
 
 app.get('/api/events', (req, res) => {
@@ -236,6 +292,9 @@ app.get('/api/state', (req, res) => {
     state: client.state,
     inputs: INPUTS,
     sourceGroups: SOURCE_GROUPS,
+    listeningModes: LISTENING_MODES,
+    networkServices: NETWORK_SERVICES,
+    build: BUILD_INFO,
   });
 });
 
@@ -547,8 +606,27 @@ app.post('/api/host', async (req, res) => {
   if (!host) return res.status(400).json({ error: 'host required' });
   deviceHost = host;
   devicePort = port ? Number(port) : DEFAULT_PORT;
+  deviceInfoRequested = false;
   client.setHost(deviceHost, devicePort);
   res.json({ ok: true, host: deviceHost, port: devicePort });
+});
+
+// Discovery UDP: cerca i ricevitori sulla rete locale (comando ECNQSTN).
+// Non cambia da sola l'host attivo: il frontend mostra i dispositivi trovati
+// e l'utente sceglie quale usare (POST /api/host).
+app.get('/api/discover', async (req, res) => {
+  const timeout = Math.min(5000, Math.max(300, Number(req.query.timeout) || 1800));
+  const targets = ['255.255.255.255'];
+  const broadcast = deviceBroadcast();
+  if (broadcast && !targets.includes(broadcast)) targets.push(broadcast);
+  if (deviceHost && !targets.includes(deviceHost)) targets.push(deviceHost);
+  try {
+    const devices = await discoverEiscp({ timeout, targets });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, devices, currentHost: deviceHost, currentPort: devicePort });
+  } catch (e) {
+    res.status(500).json({ error: 'Discovery failed', detail: e.message });
+  }
 });
 
 app.get('/api/diag', async (req, res) => {
@@ -888,6 +966,110 @@ app.post('/api/command', async (req, res) => {
       if (ok) setTimeout(() => client.send('DGF', 'QSTN'), 250);
       break;
     }
+    case 'listeningMode': {
+      // Modalità di ascolto (LMD), es. 00 Stereo, 01 Direct.
+      const v = String(value || '').toUpperCase();
+      if (!/^[0-9A-F]{2}$/.test(v)) {
+        return res.status(400).json({ error: 'listeningMode non valido (codice esadecimale a 2 cifre)' });
+      }
+      ok = client.setListeningMode(v);
+      if (ok) setTimeout(() => client.send('LMD', 'QSTN'), 300);
+      break;
+    }
+    case 'musicOptimizer': {
+      // Music Optimizer (MOT): on / off / toggle.
+      if (value === 'on' || value === 'off') {
+        ok = client.send('MOT', value === 'on' ? '01' : '00');
+        if (ok) client.state.musicOptimizer = value;
+      } else {
+        ok = client.toggleMusicOptimizer();
+      }
+      if (ok) {
+        client.emit('state', client.state);
+        setTimeout(() => client.send('MOT', 'QSTN'), 300);
+      }
+      break;
+    }
+    case 'phaseMatchingBass': {
+      // Phase Matching Bass (PMB): on / off / toggle.
+      if (value === 'on' || value === 'off') {
+        ok = client.send('PMB', value === 'on' ? '01' : '00');
+        if (ok) client.state.phaseMatchingBass = value;
+      } else {
+        ok = client.togglePhaseMatchingBass();
+      }
+      if (ok) {
+        client.emit('state', client.state);
+        setTimeout(() => client.send('PMB', 'QSTN'), 300);
+      }
+      break;
+    }
+    case 'tuner': {
+      // Sintonizzatore: up / down (ricerca), band (cambio banda), direct.
+      const v = String(value || 'up').toLowerCase();
+      const map = { up: 'UP', down: 'DOWN', band: 'BAND', direct: 'DIRECT' };
+      if (!map[v]) return res.status(400).json({ error: 'tuner: valore non valido (up/down/band/direct)' });
+      ok = client.send('TUN', map[v]);
+      if (ok) {
+        setTimeout(() => {
+          client.send('TUN', 'QSTN');
+          client.send('PRS', 'QSTN');
+        }, 600);
+      }
+      break;
+    }
+    case 'tunerPreset': {
+      // Preset radio: up / down oppure numero assoluto 1..40.
+      const raw = String(value === undefined ? 'up' : value).toLowerCase();
+      let param = null;
+      if (raw === 'up') param = 'UP';
+      else if (raw === 'down') param = 'DOWN';
+      else if (/^\d+$/.test(raw)) {
+        const n = Number(raw);
+        if (n < 1 || n > 40) return res.status(400).json({ error: 'tunerPreset: numero fuori range (1..40)' });
+        param = hex2(n);
+      }
+      if (!param) return res.status(400).json({ error: 'tunerPreset: valore non valido' });
+      ok = client.send('PRS', param);
+      if (ok) setTimeout(() => client.send('PRS', 'QSTN'), 500);
+      break;
+    }
+    case 'rds': {
+      // RDS Information (RDS): 00 RT, 01 PTY, 02 TP, oppure UP per ciclare.
+      const v = String(value === undefined ? 'up' : value).toUpperCase();
+      if (!['00', '01', '02', 'UP'].includes(v)) {
+        return res.status(400).json({ error: 'rds: valore non valido (00/01/02/up)' });
+      }
+      ok = client.send('RDS', v);
+      break;
+    }
+    case 'seek': {
+      // Ricerca avanti/indietro per NET/USB (NTC FF/REW). Il lettore CD
+      // integrato non espone FF/REW tra i comandi CCD e le altre sorgenti
+      // (tuner, ingressi analogici) non hanno un trasporto continuo.
+      if (!MEDIA_INPUTS.includes(client.state.input)) {
+        return res.status(400).json({ error: 'La ricerca è disponibile solo per le sorgenti NET/USB' });
+      }
+      const v = String(value || 'forward').toLowerCase();
+      const param = v === 'backward' || v === 'rew' ? 'REW' : 'FF';
+      ok = client.send('NTC', param);
+      break;
+    }
+    case 'repeat':
+      if (!REPEAT_INPUTS.includes(client.state.input)) {
+        return res.status(400).json({ error: 'Repeat non disponibile per questa sorgente' });
+      }
+      ok = client.toggleRepeat();
+      break;
+    case 'shuffle':
+      if (!REPEAT_INPUTS.includes(client.state.input)) {
+        return res.status(400).json({ error: 'Shuffle non disponibile per questa sorgente' });
+      }
+      ok = client.toggleShuffle();
+      break;
+    case 'firmware':
+      ok = client.send('FWV', 'QSTN');
+      break;
     case 'sleep': {
       if (value === 'off' || value === 0) ok = client.send('SLP', 'OFF');
       else ok = client.send('SLP', Number(value).toString(16).toUpperCase().padStart(2, '0'));

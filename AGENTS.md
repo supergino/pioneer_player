@@ -16,6 +16,10 @@ pioneer/
 ├── eiscp.js               # client TCP per protocollo eISCP (Pioneer/Onkyo HM86D)
 ├── public/
 │   └── index.html         # interfaccia web monolitica (HTML + CSS + JS inline)
+├── test/
+│   └── fake-eiscp.js      # ricevitore eISCP finto (test senza hardware)
+├── docs/
+│   └── AI-PROGRESS.md     # log dei progressi delle sessioni AI (handover)
 ├── launch.sh              # avvia server in background
 ├── stop.sh                # ferma server
 ├── Avvia Pioneer.command  # scorciatoia macOS per avviare
@@ -73,6 +77,9 @@ Non ci sono cartelle `src/`, `dist/`, build step o framework frontend. Tutto gir
 - **Layer della lista**: il numero di layer è tenuto dal controller in `state.listLayer` (1 = radice del servizio), non letto da `NLT` (le risposte dell'HM86D possono essere troncate). Ogni item dell'XML porta il proprio `layers`, ricavato da `state.listReqLayer` (layer usato nell'ultima richiesta `NLA L…`). I campi `listLayers` (ultimo valore dichiarato da `NLT`) e `listUiType` (`'0'` lista, `'2'` riproduzione) sono di supporto. Cambiando sorgente (`SLI`) `server.js` riporta `listLayer` a 1.
 - **Parser `NLT` tollerante**: il formato è `xxuycccciiiillsraabbss + titoloBar`; il parser legge i campi disponibili (UI type da 3 caratteri, cursore/item/layer da 14) invece di scartare tutto con `length >= 22`, perché l'HM86D tronca alcune risposte a 20 caratteri. In UI riproduzione (`u=2`) il `NLT` descrive il brano, quindi **non** aggiorna il layer di navigazione.
 - `queryAll()` all'avvio chiede stato iniziale.
+- **Discovery UDP**: `discoverEiscp()` (in `eiscp.js`) invia `ECNQSTN` in broadcast (categorie `!x` e `!p`) sulla porta UDP 60128 e raccoglie le risposte `!cECN<modello>/<porta>/<area>/<id>`. Il server lo usa per `/api/discover` e, a ogni connessione, per leggere il modello del ricevitore (`state.deviceModel`, `state.deviceArea`).
+- **Rilevamento delle capacità**: ogni risposta ricevuta marca il comando come supportato in `state.supported`; una risposta `NAK` lo marca come non supportato. Il frontend usa questa mappa per mostrare solo i pannelli realmente disponibili sul dispositivo connesso.
+- **Comandi extra supportati**: `LMD` (modalità di ascolto), `MOT` (Music Optimizer), `PMB` (Phase Matching Bass), `TUN`/`PRS` (sintonizzatore FM/DAB), `RDS` (cambio dell'informazione RDS mostrata sul display), `FWV` (versione firmware). Il polling periodico interroga `LMD`, `MOT` e `PMB`; quando la sorgente è FM (`24`) o DAB (`33`) interroga anche `TUN`, `PRS`, `NTI` e `NAT`.
 - **Salute della connessione**: `setKeepAlive(true, 15000)` sulla socket e `checkStaleConnection()` (watchdog ogni 5 s) che chiude e riconnette se non arriva alcun messaggio per 25 s, perché dopo lo standby il TCP può restare half-open (nessun FIN). `connectedAt` / `lastMessageAt` sono inizializzati alla connessione; `reconnectNow()` forza un nuovo tentativo (usato dopo il Wake-on-LAN).
 - In sorgente CD (`23`) il lettore integrato usa un set di comandi dedicato: `CST` (stato di riproduzione, 3 lettere), `DST` (disco inserito: `00` nessuno / `04` CD audio / `07` CD MP3), `CTM` (tempo, non supportato dall'HM86D), `CCD` (operazioni: `PLAY`, `STOP`, `PAUSE`, `SKIP.F`, `SKIP.R`).
 - **L'HM86D non comunica il numero di traccia del CD**: in sorgente CD `NTR`, `NTM` e `CTM` restano muti. Il contatore (`state.cdTrack`) è quindi tenuto dal controller e aggiornato sui comandi `CCD SKIP.F` / `CCD SKIP.R` inviati dall'app (`cdSkip()`, `cdSetTrack()`, `cdEnsureTrack()`). Va riallineato a mano (pulsanti ±) se la skip viene data dal telecomando del dispositivo.
@@ -89,6 +96,12 @@ Non ci sono cartelle `src/`, `dist/`, build step o framework frontend. Tutto gir
 - **Pannello sinistro dinamico**: `syncListMode()` sceglie il contenuto in base a `state.input === '23'`. In USB/NET mostra `usbList` (se lo snapshot non è ancora arrivato usa `state.listItems`); in CD mostra le tracce di `currentCdInfo` con la traccia corrente evidenziata (`state.cdTrack`) e click che allinea il contatore (`POST /api/cd/track`). In CD i pulsanti ↑/↓/←/↻ sono nascosti. `renderTrackList()` delega a `renderCdTrackList()` quando la sorgente è CD, così gli eventi `nla` e gli snapshot USB non sovrascrivono la lista CD.
 - **Pannello Sorgente**: le sorgenti sono raggruppate in quattro categorie (`SOURCE_GROUPS` in `server.js`, inviate in `/api/state`): *Sorgenti locali* (CD `23`, USB anteriore `29`, USB posteriore `2A`, FM `24`, DAB `33`), *Ingressi audio* (Ottico `44`, Linea `41` — il modello X-HM86D non ha ingresso coassiale), *Rete e streaming* (NET `2B`, che espone il menu dei servizi: Spotify, TIDAL, Deezer, Amazon Music, TuneIn, AirPlay, Chromecast built-in, FlareConnect, DTS Play-Fi, Music Server), *Wireless e mobile* (Bluetooth `2E`). I servizi di rete non sono ingressi `SLI` separati su questo modello e si selezionano dal menu NET o si avviano dall'app. `renderInputChips()` costruisce i gruppi (`.source-group`), evidenzia la sorgente attiva e aggiunge un gruppo "Altre sorgenti" se il dispositivo ne segnala una fuori catalogo. La pillola usa `sourceLabel()` e, in rete, mostra il servizio attivo (titolo). In `eiscp.js` le risposte `SLI N/A` (ingressi non disponibili su questo modello) vengono ignorate mantenendo la sorgente precedente.
 - **Filtro DAC**: sotto le manopole Bass/Treble nel pannello **Toni** c'è il selettore `.dac-filter` (`#dacOptions`): tre pulsanti `.dac-option` (Slow `00`, Sharp `01`, Short `02`) e la descrizione `#dacFilterHint`. `renderState` evidenzia il valore di `st.digitalFilter`; il click invia `command('digitalFilter', v)` con aggiornamento ottimistico.
+- **Tono extra**: sotto il filtro DAC ci sono due interruttori `.toggle-row` (`#musicOptBtn` = MOT, `#pmbBtn` = PMB). Ognuno è mostrato solo se `st.supported.MOT` / `st.supported.PMB` è true (feature detection: il dispositivo ha risposto al comando).
+- **Pannello "Modalità di ascolto"** (`#listeningPanel`): visibile solo se `st.supported.LMD` è true; il `<select id="listeningSel">` è popolato con il catalogo `listeningModes` inviato da `/api/state` (più l'eventuale codice fuori catalogo) e il click invia `command('listeningMode', code)`.
+- **Pannello "Tuner"** (`#tunerPanel`): compare solo con sorgente FM (`24`) o DAB (`33`). Mostra banda/frequenza (`st.tunerFrequencyText`), preset (`st.tunerPreset`) e i pulsanti di ricerca (`TUN UP/DOWN`), preset (`PRS UP/DOWN`) e RDS (`RDS UP`, che cambia l'informazione mostrata sul display del ricevitore).
+- **Riga seek / repeat / shuffle** nel pannello Riproduzione (`#seekBack`, `#seekFwd`, `#repeatBtn`, `#shuffleBtn`): la ricerca (`NTC FF/REW`) è mostrata solo per le sorgenti NET/USB, repeat/shuffle per NET/USB e CD. Per il CD lo stato arriva da `CST` (2ª e 3ª lettera), per NET/USB è uno stato ottimistico (`st.netRepeat`, `st.netShuffle`).
+- **Servizio di rete attivo**: sotto le sorgenti, `#netServiceInfo` mostra il nome del servizio letto da `NSV` (catalogo `networkServices` di `/api/state`) quando la sorgente è NET.
+- **Discovery nella diagnostica**: il pulsante `#discoverBtn` ("Trova ricevitore") chiama `/api/discover` e mostra i dispositivi trovati (modello, IP, porta) con il pulsante "Usa" che applica l'host via `POST /api/host`. Modello e firmware del dispositivo collegato sono mostrati in `#deviceInfo`.
 - JS inline sotto `<script>`.
 - Si connette a `/api/events` via `EventSource` e reagisce agli eventi.
 - Mantiene una snapshot locale `usbList` per la tracklist USB (vedi sezione 5).
@@ -114,7 +127,7 @@ Non ci sono cartelle `src/`, `dist/`, build step o framework frontend. Tutto gir
 | `MVL` | Volume | valore esadecimale `00`..`62`, `UP`, `DOWN`, `QSTN` |
 | `AMT` | Mute | `01` on, `00` off, `TG` toggle |
 | `SLI` | Input Selector | codice input es. `2A` USB rear, `23` CD |
-| `NTC` | NET/USB Track Control | `LIST`, `UP`, `DOWN`, `RETURN` |
+| `NTC` | NET/USB Track Control | `LIST`, `UP`, `DOWN`, `RETURN`, `PLAY`, `PAUSE`, `STOP`, `TRUP`, `TRDN`, `FF` (avanti veloce), `REW` (indietro veloce), `REPEAT`, `RANDOM` |
 | `NLT` | List Title Info | `QSTN` query, restituisce totale tracce e layers |
 | `NLS` | List Info (riga singola) | `QSTN` query, restituisce traccia per traccia |
 | `NLA` | List Info XML / selezione | `L0000<layer>0000<end>` chiede lista completa; `I<layer><id>----` seleziona traccia/cartella |
@@ -129,7 +142,15 @@ Non ci sono cartelle `src/`, `dist/`, build step o framework frontend. Tutto gir
 | `CST` | CD Play Status (sorgente CD) | `QSTN` → 3 lettere: play status + repeat + shuffle (es. `P--`) |
 | `DST` | Current disc status notice (sorgente CD) | `QSTN` → `00` nessun disco, `04` CD audio, `07` CD MP3 |
 | `CTM` | CD Time Info (sorgente CD) | `QSTN` → `mm:ss/mm:ss`; l'HM86D non risponde |
-| `CCD` | CD Player Operation (sorgente CD) | `PLAY`, `STOP`, `PAUSE`, `SKIP.F` (avanti), `SKIP.R` (indietro); `TRUP`/`TRDN` NON valgono per il CD |
+| `CCD` | CD Player Operation (sorgente CD) | `PLAY`, `STOP`, `PAUSE`, `SKIP.F` (avanti), `SKIP.R` (indietro), `REPEAT`, `RANDOM`; `TRUP`/`TRDN` NON valgono per il CD |
+| `LMD` | Listening Mode | `00` Stereo, `01` Direct, `02` Surround, `0F` Mono, `11` Pure Audio, `80` Auto Surround, `QSTN` query |
+| `MOT` | Music Optimizer | `00` off, `01` on, `QSTN` query |
+| `PMB` | Phase Matching Bass | `00` off, `01` on, `QSTN` query |
+| `TUN` | Tuning (FM/DAB) | `UP`/`DOWN` ricerca, `BAND`, `DIRECT`, `QSTN` → `<banda><5 cifre>` (es. `F10000` = 100.00 MHz) |
+| `PRS` | Preset radio | `UP`/`DOWN`, numero esadecimale 1..40, `QSTN` query |
+| `RDS` | RDS Information | `00` radio text, `01` PTY, `02` TP, `UP` cicla; cambia ciò che il ricevitore mostra sul display |
+| `FWV` | Firmware Version | `QSTN` query |
+| `ECN` | Discovery (UDP, porta 60128) | `QSTN` in broadcast → `!cECN<modello>/<porta>/<area>/<id>` |
 
 > Nota: in sorgente CD i comandi `NST`/`NTR`/`NTM` non ricevono risposta e `NTI`/`NAT`/`NAL` tornano vuoti: il ricevitore non espone i metadati del CD audio via eISCP. I titoli delle tracce CD arrivano quindi solo dal browser (MusicBrainz) e il numero di traccia è tenuto dal controller.
 
@@ -153,7 +174,8 @@ con `<LL>` = layer dell'item (`item.layers`, fallback `currentListLayer()`) e `<
 
 | Endpoint | Method | Descrizione |
 |---|---|---|
-| `/api/state` | GET | Stato corrente del client e del dispositivo; include `inputs` (codici `SLI`) e `sourceGroups` (catalogo sorgenti raggruppate per la UI) |
+| `/api/state` | GET | Stato corrente del client e del dispositivo; include `inputs` (codici `SLI`), `sourceGroups` (catalogo sorgenti raggruppate per la UI), `listeningModes` (LMD) e `networkServices` (NSV) |
+| `/api/discover` | GET `?timeout=…` | Discovery UDP (`ECNQSTN`): restituisce i ricevitori trovati sulla rete (`devices[]` con `host`, `port`, `model`, `area`, `identifier`) più `currentHost` / `currentPort` |
 | `/api/events` | GET | SSE stream (`status`, `state`, `log`, `nla`) |
 | `/api/log` | GET | Ultimi 100 log |
 | `/api/art` | GET | Copertina album (proxy per evitare CORS/mixed-content) |
@@ -172,7 +194,7 @@ con `<LL>` = layer dell'item (`item.layers`, fallback `currentListLayer()`) e `<
 | `/api/cd/release` | GET `?id=…` | Dettaglio release MusicBrainz con l'elenco tracce e l'artista (`inc=recordings+artist-credits`): la ricerca restituisce `media` **senza** `tracks`, quindi va richiesto il dettaglio |
 | `/api/cd/track` | POST `{delta}` o `{value}` | Allinea il contatore tracce CD (`state.cdTrack`); `delta` incrementa/decrementa, `value` imposta il numero assoluto |
 | `/api/cd/tracklist` | POST `{tracks:[{index,durationMs}]}` | Invia dal browser le durate delle tracce CD (MusicBrainz `length` in ms) al controller: alimenta l'orologio virtuale che avanza il contatore (`state.cdTracklist`, `state.cdAvgDuration`) |
-| `/api/command` | POST `{action, value}` | Comandi generici (power, volume, input, play, bass, treble, digitalFilter, sleep, dimmer, raw). `digitalFilter` accetta `00`/`01`/`02` e invia `DGF`. Con client disconnesso `power: "on"` invia Wake-on-LAN e risponde `{ok:true, waking:true}` |
+| `/api/command` | POST `{action, value}` | Comandi generici (power, volume, input, play, bass, treble, digitalFilter, listeningMode, musicOptimizer, phaseMatchingBass, tuner, tunerPreset, rds, seek, repeat, shuffle, firmware, sleep, dimmer, raw). `digitalFilter` accetta `00`/`01`/`02` e invia `DGF`; `listeningMode` accetta un codice hex a 2 cifre (`LMD`); `tuner` accetta `up`/`down`/`band`/`direct`; `tunerPreset` accetta `up`/`down` o un numero 1..40; `rds` accetta `00`/`01`/`02`/`up`; `seek` accetta `forward`/`backward` (solo NET/USB); `repeat`/`shuffle` valgono per NET/USB e CD. Con client disconnesso `power: "on"` invia Wake-on-LAN e risponde `{ok:true, waking:true}` |
 
 ---
 
@@ -196,7 +218,8 @@ con `<LL>` = layer dell'item (`item.layers`, fallback `currentListLayer()`) e `<
 - `renderTrackList(items, total, complete)` accetta un terzo parametro booleano `complete`. Se falso, mostra "Caricamento…"; se vero, renderizza tutto. In sorgente CD delega a `renderCdTrackList()`.
 - I termini di ricerca sono separati: `searchTerm` per USB e `cdSearchTerm` per CD. `syncListMode()` rimette nell'input il termine della modalità attiva quando cambia la sorgente.
 - Non sovrascrivere mai `usbList` con dati parziali se già completa (vedi sezione 7).
-- Testi canzone: `fetchLyrics(artist, title)` prova le fonti in sequenza e restituisce solo la PRIMA versione trovata. Risultato cacheato in `lyricsCache` per chiave `"artista - titolo"`. `renderLyrics(st)` si chiama dentro `renderState` al cambio traccia. Il toggle UI è `$('lyricsToggle')` / `$('lyricsPanel')`.
+- Testi canzone: `fetchLyrics(artist, title)` prova le fonti in sequenza e restituisce solo la PRIMA versione trovata. Risultato cacheato in `lyricsCache` per chiave `"artista - titolo"`; le richieste in corso sono deduplicate in `lyricsPending` (senza, ogni aggiornamento di stato rilanciava la stessa ricerca). `renderLyrics(st)` si chiama dentro `renderState` al cambio traccia. Il toggle UI è `$('lyricsToggle')` / `$('lyricsPanel')`.
+- **Pannelli condizionali**: ogni pannello che dipende da un comando eISCP viene mostrato solo se `st.supported[CODE]` è true; i pannelli che dipendono dalla sorgente usano `st.input` (tuner: `24`/`33`; seek: NET/USB; repeat/shuffle: NET/USB e CD). I controlli restano disabilitati quando il dispositivo è offline (`isConnected()`).
 - Artisti/titolo per i testi (e per il Now Playing) arrivano da `currentTrackInfo(st)`: per le sorgenti normali usa `st.artist`/`st.title`, per il CD audio usa i dati della tracklist MusicBrainz selezionata (`currentCdInfo`), perché il ricevitore non invia i metadata del CD.
 - `applyCdRelease(rel)` è il punto in cui la release MusicBrainz diventa la tracklist attiva del CD: salva `currentCdInfo` (con `durationMs` = `length` della traccia), aggiorna il pannello (`renderSelectedCd()` + nota `cdDurationNote`), **invia le durate al server** (`POST /api/cd/tracklist`) e rilancia `renderLyrics(state)`. Se manca il pannello `cdDurationNote` non si blocca la selezione.
 
@@ -207,6 +230,7 @@ con `<LL>` = layer dell'item (`item.layers`, fallback `currentListLayer()`) e `<
 - `renderStatus(s)` aggiorna badge connessione e abilitazione controlli.
 - Campi di stato aggiunti per il CD: `cdTrack`, `cdTrackKnown`, `cdTracklist` (durate ms), `cdAvgDuration`, `cdElapsed` (secondi), `cdDisc`, `cdStatus`, `cdRepeat`, `cdShuffle`.
 - Campi di stato per le liste: `listLayer` (layer di navigazione corrente, 1 = radice), `listReqLayer` (layer dell'ultima richiesta `NLA L…`, usato per `item.layers`), `listLayers` (ultimo layer dichiarato da `NLT`, informativo), `listUiType` (`'0'` lista, `'2'` riproduzione: in playback selezioni e XML sono rifiutati), `listComplete`, `listTotal`, `listNumberOfItems`, `listCursor`. Ogni item ha `id`, `title`, `iconid`, `icontype`, `layers`, `selectable`.
+- Campi di stato per le funzioni avanzate: `listeningMode` (LMD), `musicOptimizer` / `phaseMatchingBass` (`'on'`/`'off'`), `firmware` (FWV), `tunerBand`, `tunerFrequency`, `tunerFrequencyText`, `tunerPreset`, `tunerRds`, `netRepeat`, `netShuffle` (stato ottimistico NET/USB), `deviceModel`, `deviceArea` (risposta ECN) e `supported` (mappa comando → supportato, usata per la feature detection della UI).
 
 ---
 
@@ -252,6 +276,9 @@ Quando si modifica il codice, assicurarsi di non reintrodurre questi bug già fi
 | Layer sbagliato nel comando `NLA I…` (fallback fisso 4) | Il layer è quello della lista corrente: `state.listLayer`, aggiornato dalla navigazione/NLT (solo con UI lista) e allegato a ogni item dall'XML (`item.layers`, dal layer della richiesta `listReqLayer`). `buildNlaParam()` non usa più `listNumberOfLayers || 4` e lo snapshot espone `listLayer` | `eiscp.js` + `server.js` |
 | NLT troncato a 20 caratteri ignorato | Il parser NLT legge i campi disponibili (UI type da 3 caratteri, layer da 14) invece di scartare tutto con `length >= 22`; in UI playback non aggiorna il layer di navigazione | `eiscp.js` |
 | Richieste XML complete durante il play | Il watchdog lista e l'aggiornamento post-selezione non inviano `NLA L…` quando `listUiType === '2'` (il firmware le rifiuta); la lista resta valida se si seleziona un brano (`listComplete = !isFolder`) | `server.js` |
+| Comandi non supportati mostrati come se funzionassero | Ogni risposta eISCP aggiorna `state.supported` (una risposta `NAK` marca il comando come non supportato): la UI mostra il pannello LMD / MOT / PMB solo se il dispositivo ha risposto al comando | `eiscp.js` + `public/index.html` |
+| Il contatore dei testi lancia richieste duplicate | `fetchLyrics()` deduplica le ricerche in corso tramite `lyricsPending`: senza, ogni evento `state` (molto frequenti) rilanciava la stessa ricerca lyrics | `public/index.html` |
+| Impossibile trovare il ricevitore se l'IP è cambiato | Discovery UDP `ECNQSTN` (`discoverEiscp()`): il pulsante "Trova ricevitore" elenca i dispositivi trovati e permette di applicare l'host con `POST /api/host` | `eiscp.js` + `server.js` + `public/index.html` |
 
 ---
 
@@ -273,7 +300,9 @@ Prima di proporre o applicare una modifica, verificare:
 12. Testare il filtro DAC: verificare in `/api/state` che `digitalFilter` sia `00`/`01`/`02`, che il pulsante corrispondente sia attivo nel pannello Toni e che un click invii `DGF`. Per non modificare l'impostazione del ricevitore, provare con il valore già attivo.
 13. Testare il cambio brano **durante la riproduzione**: con un brano in play selezionare un'altra traccia della lista. Nel log eISCP deve comparire `NTC LIST` prima di `NLA I<layer><id>----`, il layer deve corrispondere alla lista aperta (non `04` fisso) e la riproduzione non deve interrompersi.
 14. Testare accensione e diagnostica: con ricevitore in standby il pulsante ⏻ deve restare cliccabile e inviare Wake-on-LAN (`{ok:true,waking:true}`); nel pannello Diagnostica devono apparire gli ultimi messaggi eISCP con direzione `→`/`←`.
-15. Se si modificano `server.js`, `eiscp.js` o `public/index.html`, ricompilare l'app desktop: `cd desktop && ./scripts/build-app.sh`.
+15. Testare le funzioni avanzate: selezionare FM (o DAB) e verificare che compaia il pannello Tuner con frequenza/preset (`TUN`/`PRS` nel log); cambiare la modalità di ascolto (`LMD`) e i toggle Music Optimizer (`MOT`) / Phase Matching Bass (`PMB`) verificando che siano visibili **solo** se il dispositivo risponde (`state.supported`); con sorgente NET verificare che seek (`NTC FF`/`REW`) e repeat/shuffle (`NTC REPEAT`/`RANDOM`) siano visibili e che con il CD siano visibili solo repeat/shuffle (`CCD REPEAT`/`RANDOM`).
+16. Testare la discovery: premere "Trova ricevitore" e verificare che venga elencato il ricevitore (modello, IP, porta) e che il pulsante "Usa" applichi l'host (`POST /api/host`).
+17. Se si modificano `server.js`, `eiscp.js` o `public/index.html`, ricompilare l'app desktop: `cd desktop && ./scripts/build-app.sh`.
 
 ---
 
@@ -408,26 +437,32 @@ Usare il database comandi (`commands/main/*.yaml` di onkyo-eiscp o `eiscp-comman
 di node-eiscp) per verificare codice e parametri prima di implementare. Candidati sensati
 per questa UI:
 
-- **Listening mode** `LMD`: mostra/cambia la modalità di ascolto (Direct, Stereo, All Ch Stereo…).
-- **Zone 2 / Zone 3** (`ZPW`, `ZMT`, `ZVL`): seconda zona volume/power/input.
-- **Auto power / sleep** (`APD`, `SLP`): spegnimento automatico e timer.
-- **Dimmer / display** (`DIM`, `DIF`): luminosità e informazioni display.
-- **Late Night / Dynamic EQ / Cinema Filter** (`LTN`, `ADY`, `CFS`): opzioni audio.
-- **Tuner** (`TUN`, `TUN`/`PRS`): radio AM/FM, preset e frequenza.
-- **HDMI CEC / ARC** (`CEC`, `ARC`): stato e attivazione.
-- **Media server / network service** (`NSV`, `NLS`): elenco servizi di rete (Spotify, TuneIn…).
-- **Firmware / device info** (`FWV`, `IFN`, `DVC`): versione firmware, nome device, modello.
+- ✅ **Listening mode** `LMD`: mostra/cambia la modalità di ascolto (Direct, Stereo, Pure Audio…).
+- ✅ **Tuner** `TUN`/`PRS`/`RDS`: radio FM/DAB, preset e frequenza.
+- ✅ **Tono extra** `MOT` (Music Optimizer) e `PMB` (Phase Matching Bass).
+- ✅ **Firmware / device info** `FWV` + discovery `ECN`: versione firmware, modello, area.
+- ✅ **Network service** `NSV`: servizio di rete attivo (Spotify, TuneIn…).
+- ✅ **Auto power / sleep** (`SLP`): già presente; resta da aggiungere `APD` (auto power off).
+- ⬜ **Zone 2 / Zone 3** (`ZPW`, `ZMT`, `ZVL`): non applicabile all'X-HM86D (sistema stereo).
+- ⬜ **Dimmer / display** (`DIM` presente, `DIF` no): solo `DIM` è supportato dall'X-HM86D.
+- ⬜ **Late Night / Dynamic EQ / Cinema Filter** (`LTN`, `ADY`, `CFS`): non applicabili a questo modello.
+- ⬜ **HDMI CEC / ARC** (`CEC`, `ARC`): non applicabile (l'X-HM86D non ha uscita HDMI).
 
 ### 12.4 Spunti concreti per questo progetto
 
-- **Discovery automatica** (`avrpi/lib/discovery.js`, `eISCP-Interface/Udp.ino`): SSDP/UDP per
-  trovare il ricevitore e non dover impostare l'IP a mano (`DEVICE_HOST`).
-- **Feature detection per modello** (`aiopioneer`, `avrpi/test/models.test.js`): abilitare o
-  nascondere i controlli in base a cosa risponde davvero il dispositivo.
-- **Test senza hardware** (`avrpi/lib/fake-device.js`, `avrpi/lib/fake-eiscp.js`): simulatore
-  eISCP per testare parser e UI in locale o in CI.
+- ✅ **Discovery automatica** (`avrpi/lib/discovery.js`, `eISCP-Interface/Udp.ino`): implementata
+  con il comando eISCP `ECNQSTN` (UDP 60128) in `discoverEiscp()`; il pulsante "Trova ricevitore"
+  elenca i dispositivi e permette di cambiare host (`POST /api/host`).
+- ✅ **Feature detection per modello** (`aiopioneer`, `avrpi/test/models.test.js`): implementata
+  con `state.supported` (ogni risposta eISCP abilita il pannello corrispondente).
+- ✅ **Test senza hardware**: il simulatore è nel repo (`test/fake-eiscp.js`): avviarlo con
+  `node test/fake-eiscp.js` e puntare il server a `DEVICE_HOST=127.0.0.1 DEVICE_PORT=60129`.
+  Varianti: `FAKE_INPUT=2B` (NET), `FAKE_INPUT=23 FAKE_CST=P-R` (CD).
+- ⬜ **Test senza hardware in CI**: aggiungere gli assert con `node:test` attorno al simulatore.
+- **Log dei progressi**: `docs/AI-PROGRESS.md` raccoglie lo stato delle sessioni di lavoro
+  (cosa è stato implementato, come verificarlo, cosa resta da fare).
 - **Zone 2/3 e tuner** (`ha-pioneer_async/custom_components/pioneer_async/{media_player,select,number}.py`):
-  esempi già pronti di entità e comandi.
+  esempi già pronti di entità e comandi (il tuner è già integrato; zone multi-room escluse).
 - **Catalogo comandi esteso** (`avrpi/catalog-raw.json`, `aiopioneer/decoders/code_map.py`):
   nomi e valori per listening mode, DSP, video e tuner.
 

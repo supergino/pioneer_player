@@ -101,6 +101,47 @@ const PLAY_STATES = {
   R: 'rewind', E: 'end',
 };
 
+// Modalità di ascolto eISCP (comando LMD). Il catalogo completo è enorme:
+// qui ci sono le voci sensate per un impianto stereo come l'X-HM86D. Se il
+// dispositivo riporta un codice fuori elenco, l'app lo mostra comunque.
+const LISTENING_MODES = {
+  '00': 'Stereo',
+  '01': 'Direct',
+  '02': 'Surround',
+  '0F': 'Mono',
+  '11': 'Pure Audio',
+  '80': 'Auto Surround',
+};
+
+// Servizi di rete eISCP (NSV) usati dal ricevitore.
+const NETWORK_SERVICES = {
+  '00': 'Music Server',
+  '01': 'Preferiti',
+  '02': 'vTuner',
+  '03': 'SiriusXM',
+  '04': 'Pandora',
+  '05': 'Rhapsody',
+  '06': 'Last.fm',
+  '07': 'Napster',
+  '08': 'Slacker',
+  '09': 'Mediafly',
+  '0A': 'Spotify',
+  '0B': 'AUPEO!',
+  '0C': 'Radiko',
+  '0D': 'e-onkyo music',
+  '0E': 'TuneIn Radio',
+  '0F': 'mp3tunes',
+  '10': 'Simfy',
+  '11': 'Home Media',
+  '12': 'Deezer',
+  '13': 'iHeartRadio',
+  '18': 'AirPlay',
+  '19': 'TIDAL',
+  '1A': 'onkyo music',
+  'F0': 'USB (front)',
+  'F1': 'USB (rear)',
+};
+
 // ---------------------------------------------------------------------------
 // Client
 // ---------------------------------------------------------------------------
@@ -129,6 +170,9 @@ class EiscpClient extends EventEmitter {
       input: null,            // code e.g. '23'
       inputName: null,
       listeningMode: null,
+      musicOptimizer: null,       // Music Optimizer (MOT): 'on' | 'off'
+      phaseMatchingBass: null,    // Phase Matching Bass (PMB): 'on' | 'off'
+      firmware: null,             // versione firmware (FWV)
       playStatus: null,
       title: null,
       artist: null,
@@ -170,6 +214,21 @@ class EiscpClient extends EventEmitter {
       fileFormat: null,       // formato file (MP3, FLAC, DSD, WAV, …)
       sampleFrequency: null,  // frequenza di campionamento (Hz)
       bitRate: null,          // bitrate / bit profondità
+      // --- Sintonizzatore FM / DAB ---
+      tunerBand: null,          // 'FM' | 'AM' | 'DAB' (se deducibile)
+      tunerFrequency: null,     // MHz per FM, kHz per AM
+      tunerFrequencyText: null, // stringa pronta per la UI
+      tunerPreset: null,        // numero preset (1..40)
+      tunerRds: null,           // ultimo valore del comando RDS (solo display)
+      // --- Ripetizione / casuale per NET/USB (NTC non ha query) ---
+      netRepeat: false,         // stato ottimistico (il dispositivo non lo riporta)
+      netShuffle: false,
+      // --- Info dispositivo ---
+      deviceModel: null,        // modello (risposta ECN)
+      deviceArea: null,         // area (risposta ECN)
+      // Comandi che il dispositivo ha dimostrato di supportare: il frontend
+      // usa questa mappa per mostrare solo i pannelli realmente disponibili.
+      supported: {},
     };
     this.log = [];
   }
@@ -177,6 +236,10 @@ class EiscpClient extends EventEmitter {
   setHost(host, port = DEFAULT_PORT) {
     this.host = host;
     this.port = port;
+    // Le capacità sono legate al dispositivo: cambiando host si riparte da zero.
+    this.state.supported = {};
+    this.state.deviceModel = null;
+    this.state.deviceArea = null;
     this.disconnect();
     this.connect();
   }
@@ -297,6 +360,9 @@ class EiscpClient extends EventEmitter {
       this.send('TFR', 'QSTN');
       this.send('DGF', 'QSTN');
       this.send('NFI', 'QSTN');
+      this.send('LMD', 'QSTN');
+      this.send('MOT', 'QSTN');
+      this.send('PMB', 'QSTN');
       if (this.state.input === '23') {
         // Sorgente CD: il lettore integrato risponde solo ai comandi CD
         // (CST = stato, DST = disco). NST/NTR restano muti.
@@ -305,6 +371,13 @@ class EiscpClient extends EventEmitter {
       } else {
         this.send('NST', 'QSTN');
         this.send('NTR', 'QSTN');
+      }
+      if (this.state.input === '24' || this.state.input === '33') {
+        // FM / DAB: frequenza e preset possono cambiare dal telecomando.
+        this.send('TUN', 'QSTN');
+        this.send('PRS', 'QSTN');
+        this.send('NTI', 'QSTN');
+        this.send('NAT', 'QSTN');
       }
     }, 10000);
     if (this.pollTimer.unref) this.pollTimer.unref();
@@ -426,11 +499,15 @@ class EiscpClient extends EventEmitter {
       ['PWR', 'QSTN'], ['MVL', 'QSTN'], ['AMT', 'QSTN'],
       ['SLI', 'QSTN'], ['LMD', 'QSTN'], ['NST', 'QSTN'],
       ['TFR', 'QSTN'], ['DGF', 'QSTN'], ['SLP', 'QSTN'], ['DIM', 'QSTN'],
+      ['MOT', 'QSTN'], ['PMB', 'QSTN'], ['FWV', 'QSTN'],
       ['NTI', 'QSTN'], ['NAT', 'QSTN'], ['NAL', 'QSTN'],
       ['NTR', 'QSTN'], ['NTM', 'QSTN'], ['NSV', 'QSTN'],
       ['CST', 'QSTN'], ['DST', 'QSTN'], ['CTM', 'QSTN'],
       ['NFI', 'QSTN'], ['NJA', 'REQ'],
     ];
+    if (this.state.input === '24' || this.state.input === '33') {
+      queries.push(['TUN', 'QSTN'], ['PRS', 'QSTN']);
+    }
     for (const [code, par] of queries) this.send(code, par);
   }
 
@@ -468,6 +545,12 @@ class EiscpClient extends EventEmitter {
   handleMessage(msg) {
     const { code, parameter } = msg;
     this.state.raw[code] = parameter;
+    // Capacità: ogni risposta ricevuta dimostra che il comando è supportato.
+    // Il frontend usa `state.supported` per nascondere i controlli inutili.
+    // Alcuni firmware rispondono "NAK" ai comandi non supportati: in quel
+    // caso il comando viene segnato come non disponibile.
+    const rejected = /^(NAK|ERROR)$/i.test(String(parameter || '').trim());
+    this.state.supported[code] = !rejected;
     this.logLine('<<', code + ' ' + parameter);
 
     switch (code) {
@@ -486,8 +569,15 @@ class EiscpClient extends EventEmitter {
         break;
       case 'SLI':
         if (parameter && parameter !== 'N/A') {
+          const previous = this.state.input;
           this.state.input = parameter;
           this.state.inputName = INPUTS[parameter] || parameter;
+          if (previous !== parameter) {
+            // Lo stato repeat/shuffle del NET/USB non è interrogabile:
+            // cambiando sorgente si riparte da una stima neutra.
+            this.state.netRepeat = false;
+            this.state.netShuffle = false;
+          }
         }
         if (parameter === '23') {
           // Selezionata la sorgente CD: interroga subito il lettore integrato.
@@ -496,10 +586,69 @@ class EiscpClient extends EventEmitter {
             this.send('CST', 'QSTN');
             this.send('DST', 'QSTN');
           }, 300);
+        } else if (parameter === '24' || parameter === '33') {
+          // Sorgente FM o DAB: frequenza e preset del sintonizzatore.
+          setTimeout(() => {
+            if (!this.connected) return;
+            this.send('TUN', 'QSTN');
+            this.send('PRS', 'QSTN');
+            this.send('NTI', 'QSTN');
+            this.send('NAT', 'QSTN');
+          }, 300);
         }
         break;
       case 'LMD':
-        this.state.listeningMode = parameter;
+        this.state.listeningMode = String(parameter || '').trim().toUpperCase() || null;
+        break;
+      case 'MOT':
+        // Music Optimizer: 00 off, 01 on.
+        if (parameter === '00') this.state.musicOptimizer = 'off';
+        else if (parameter === '01') this.state.musicOptimizer = 'on';
+        break;
+      case 'PMB':
+        // Phase Matching Bass: 00 off, 01 on.
+        if (parameter === '00') this.state.phaseMatchingBass = 'off';
+        else if (parameter === '01') this.state.phaseMatchingBass = 'on';
+        break;
+      case 'FWV':
+        this.state.firmware = String(parameter || '').trim() || null;
+        break;
+      case 'TUN': {
+        // Tuning: la risposta è <band><5 cifre>. FM in unità da 0.01 MHz
+        // (es. F10000 = 100.00 MHz), AM in kHz (es. A01071 = 1071 kHz).
+        // Alcuni modelli DAB rispondono in un formato diverso: in quel caso
+        // si conserva la stringa grezza per la UI.
+        const value = String(parameter || '').trim().toUpperCase();
+        const match = /^([A-Z])(\d{5})$/.exec(value);
+        if (match) {
+          const band = match[1] === 'A' ? 'AM' : match[1] === 'F' ? 'FM' : match[1];
+          const raw = parseInt(match[2], 10);
+          this.state.tunerBand = band;
+          if (band === 'AM') {
+            this.state.tunerFrequency = raw;
+            this.state.tunerFrequencyText = raw + ' kHz';
+          } else {
+            this.state.tunerFrequency = raw / 100;
+            this.state.tunerFrequencyText = (raw / 100).toFixed(2) + ' MHz';
+          }
+        } else if (value) {
+          this.state.tunerFrequencyText = value;
+        }
+        break;
+      }
+      case 'PRS': {
+        // Preset corrente: numero esadecimale (1..40) oppure N/A.
+        const value = String(parameter || '').trim();
+        if (/^[0-9A-F]+$/i.test(value)) {
+          const n = parseInt(value, 16);
+          this.state.tunerPreset = n > 0 ? n : null;
+        } else if (/^N\/?A$/i.test(value)) {
+          this.state.tunerPreset = null;
+        }
+        break;
+      }
+      case 'RDS':
+        this.state.tunerRds = String(parameter || '').trim() || null;
         break;
       case 'NST':
         if (parameter.length) {
@@ -924,6 +1073,59 @@ case 'NLA': {
     this.emit('state', this.state);
     return this.state.cdTracklist;
   }
+
+  // ---------------------------------------------------------------------------
+  // Modalità di ascolto, tono e ripetizione
+  // ---------------------------------------------------------------------------
+  setListeningMode(code) {
+    const value = String(code || '').toUpperCase();
+    if (!/^[0-9A-F]{2}$/.test(value)) return false;
+    this.state.listeningMode = value;
+    this.emit('state', this.state);
+    return this.send('LMD', value);
+  }
+
+  // Music Optimizer (MOT) e Phase Matching Bass (PMB): stato ottimistico,
+  // confermato dalla query inviata subito dopo dal server.
+  toggleMusicOptimizer() {
+    const next = this.state.musicOptimizer === 'on' ? 'off' : 'on';
+    this.state.musicOptimizer = next;
+    this.emit('state', this.state);
+    return this.send('MOT', next === 'on' ? '01' : '00');
+  }
+
+  togglePhaseMatchingBass() {
+    const next = this.state.phaseMatchingBass === 'on' ? 'off' : 'on';
+    this.state.phaseMatchingBass = next;
+    this.emit('state', this.state);
+    return this.send('PMB', next === 'on' ? '01' : '00');
+  }
+
+  // Repeat / shuffle: per il CD lo stato arriva da CST (2ª e 3ª lettera),
+  // per NET/USB il firmware non espone una query e si mantiene una stima.
+  toggleRepeat() {
+    if (this.state.input === '23') {
+      const next = this.state.cdRepeat === 'R' ? '1' : this.state.cdRepeat === '1' ? '-' : 'R';
+      this.state.cdRepeat = next;
+      this.emit('state', this.state);
+      return this.send('CCD', 'REPEAT');
+    }
+    this.state.netRepeat = !this.state.netRepeat;
+    this.emit('state', this.state);
+    return this.send('NTC', 'REPEAT');
+  }
+
+  toggleShuffle() {
+    if (this.state.input === '23') {
+      const next = this.state.cdShuffle === 'S' ? '-' : 'S';
+      this.state.cdShuffle = next;
+      this.emit('state', this.state);
+      return this.send('CCD', 'RANDOM');
+    }
+    this.state.netShuffle = !this.state.netShuffle;
+    this.emit('state', this.state);
+    return this.send('NTC', 'RANDOM');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -967,6 +1169,68 @@ async function wakeOnLan(mac, broadcast = null) {
 }
 
 // ---------------------------------------------------------------------------
+// Discovery (UDP, comando ECNQSTN)
+// ---------------------------------------------------------------------------
+// Il ricevitore risponde in broadcast con:
+//   !<categoria>ECN<modello>/<porta>/<area>/<identificatore>
+// Si inviano le due varianti usate dai dispositivi Onkyo (!x) e Pioneer (!p).
+function discoverEiscp(options = {}) {
+  const timeout = Number(options.timeout) > 0 ? Number(options.timeout) : 1800;
+  const targets = Array.isArray(options.targets) && options.targets.length
+    ? options.targets
+    : ['255.255.255.255'];
+
+  return new Promise((resolve) => {
+    const socket = dgram.createSocket('udp4');
+    const found = new Map();
+    let finished = false;
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { socket.close(); } catch (_) {}
+      resolve([...found.values()]);
+    };
+
+    socket.on('message', (buf, rinfo) => {
+      try {
+        const msg = extractMessage(buf);
+        if (!msg || msg.code !== 'ECN') return;
+        const parts = String(msg.parameter || '').split('/');
+        const model = (parts[0] || '').trim() || 'unknown';
+        const port = parseInt(parts[1], 10) || DEFAULT_PORT;
+        const area = (parts[2] || '').trim();
+        const identifier = (parts[3] || '').trim();
+        const key = identifier || rinfo.address + ':' + port;
+        found.set(key, {
+          host: rinfo.address,
+          port,
+          model,
+          area,
+          identifier: identifier || null,
+        });
+      } catch (_) { /* pacchetto non valido: ignora */ }
+    });
+
+    socket.on('error', finish);
+    socket.bind(() => {
+      try { socket.setBroadcast(true); } catch (_) {}
+      const packets = [
+        buildPacket('ECN', 'QSTN', 'x'),
+        buildPacket('ECN', 'QSTN', 'p'),
+      ];
+      for (const target of targets) {
+        for (const packet of packets) {
+          try { socket.send(packet, DEFAULT_PORT, target); } catch (_) {}
+        }
+      }
+    });
+
+    setTimeout(finish, timeout).unref?.();
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Raw probe (for diagnostics)
 // ---------------------------------------------------------------------------
 
@@ -995,7 +1259,10 @@ module.exports = {
   extractMessage,
   probeTcp,
   wakeOnLan,
+  discoverEiscp,
   INPUTS,
+  LISTENING_MODES,
+  NETWORK_SERVICES,
   DEFAULT_PORT,
   hex2,
   tonePart,

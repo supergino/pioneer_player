@@ -25,7 +25,13 @@
 - 🖥️ **Standalone macOS app** (Tauri + Rust): one double-clickable `.app`/`.dmg` that bundles the server, the web UI and its own Node runtime
 - 🎚️ **Volume, mute, bass & treble** with graphical knobs
 - 📻 **Source selection** grouped by category (local, wired inputs, network, wireless)
+- 📡 **Automatic device discovery** (UDP `ECNQSTN`): finds the receivers on the LAN and lets you switch to one in a click
+- 🧭 **Capability detection**: every panel appears only if the receiver actually answers that command
+- 🎚️ **Listening mode** selector (`LMD`: Stereo, Direct, Surround, Mono, Pure Audio…)
+- 📻 **FM / DAB tuner panel**: frequency, presets, seek and RDS display
+- 🔊 **Music Optimizer** and **Phase Matching Bass** toggles
 - ▶️ **Transport controls** (play/pause/stop/next/prev) for USB, NET and the built-in CD player
+- ⏩ **Seek** (fast-forward / rewind) and **repeat / shuffle** for NET/USB and CD
 - 💿 **CD player support** with animated disc, track counter and MusicBrainz tracklists
 - 📋 **USB/NET tracklist browser** with folders, search and instant playback — **switch track even while another one is playing**
 - ⏻ **Power on from standby** with eISCP + Wake-on-LAN fallback
@@ -201,6 +207,22 @@ The HM86D does not report track number or playback time over eISCP. This app kee
 - The navigation layer is tracked per list (`state.listLayer` / `item.layers`), never a hardcoded value; full XML lists are not requested while the device is playing (the firmware answers `unsupported at this moment`).
 - CD tracklist comes from a selected MusicBrainz release.
 
+### Device discovery
+- The **Trova ricevitore** button in the diagnostics panel broadcasts the eISCP discovery request (`ECNQSTN`, UDP port 60128) and lists the receivers found on the LAN with model, IP and port.
+- Clicking **Usa** switches the controller to that receiver (`POST /api/host`) and reconnects immediately.
+- The model name reported by the device is also shown in the diagnostics panel together with the firmware version (`FWV`).
+
+### Capability detection
+- Every received eISCP answer marks the corresponding command as **supported** (`state.supported`); a `NAK` answer marks it as unsupported.
+- The UI uses this map to show only the panels the hardware really has: the listening-mode selector, the Music Optimizer / Phase Matching Bass toggles and the firmware line appear only when the receiver answers those commands.
+- This is the same approach used by the native Pioneer/Onkyo apps to adapt the interface to the connected model.
+
+### Listening mode, tuner and tone extras
+- **Listening mode** (`LMD`): Stereo, Direct, Surround, Mono, Pure Audio, Auto Surround — the current mode is read back from the device and refreshed on every poll.
+- **Tuner** (FM `24` / DAB `33`): the panel appears automatically with the tuned frequency, the current preset, tune up/down, preset up/down and the **RDS** display cycle (the receiver shows the radio text / program type on its own display).
+- **Music Optimizer** (`MOT`) and **Phase Matching Bass** (`PMB`) are shown as on/off toggles when the receiver supports them.
+- **Seek** (`NTC FF` / `NTC REW`) and **repeat / shuffle** (`NTC REPEAT` / `NTC RANDOM`, `CCD REPEAT` / `CCD RANDOM`) are available for NET/USB and CD. The CD state is read back from `CST`; for NET/USB the firmware exposes no query, so the state shown is the last one set from the app.
+
 ### Power on from standby
 - The ⏻ button is **always clickable**, even when the receiver is offline.
 - If the eISCP client is disconnected, clicking it sends a **Wake-on-LAN magic packet** and forces an immediate reconnect (`{ok:true, waking:true}`).
@@ -217,6 +239,30 @@ The HM86D does not report track number or playback time over eISCP. This app kee
 ### Diagnostics
 - TCP probes on 60128, 8080, 5000, gateway test, launchd context.
 - **Live eISCP log** (last 15 messages with `→` sent / `←` received) inside the diagnostics panel, useful to verify whether commands reach the receiver.
+- **Device discovery**: the *Trova ricevitore* button lists the receivers found on the LAN (model, IP, port) and lets you switch to one in a click.
+- **Build info**: the panel shows `App v<version> · build <date> · Node <version>`, so it is always clear whether the running app is the latest build. The same information is available in `GET /api/state` → `build`.
+
+---
+
+## 🧪 Testing without hardware
+
+A fake eISCP receiver is included in `test/fake-eiscp.js`:
+
+```bash
+# terminal 1 — simulated receiver (answers PWR/MVL/SLI/LMD/MOT/PMB/TUN/PRS/CST/…)
+node test/fake-eiscp.js
+
+# terminal 2 — controller pointed at the simulator
+DEVICE_HOST=127.0.0.1 DEVICE_PORT=60129 HTTP_PORT=3100 node server.js
+
+# terminal 3 — browser
+open http://127.0.0.1:3100
+```
+
+Useful variables: `FAKE_INPUT=24` (FM, default), `FAKE_INPUT=2B` (NET),
+`FAKE_INPUT=23 FAKE_CST=P-R` (CD), `FAKE_PORT=60129`. The simulator logs every
+received packet (`RX LMD 01`, `RX TUN UP`, …), which makes it easy to check the
+exact eISCP traffic produced by the UI.
 
 ---
 
@@ -224,9 +270,10 @@ The HM86D does not report track number or playback time over eISCP. This app kee
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/state` | GET | Current device state + `sourceGroups` catalog |
+| `/api/state` | GET | Current device state + `sourceGroups` catalog + `listeningModes` / `networkServices` catalogs |
 | `/api/events` | GET | SSE stream (`status`, `state`, `log`, `nla`) |
-| `/api/command` | POST `{action, value}` | Generic commands (`power`, `volume`, `input`, `play`, `bass`, `treble`, `digitalFilter`, `sleep`, `dimmer`, `raw`). `power: "on"` while disconnected triggers Wake-on-LAN and replies `{ok:true, waking:true}` |
+| `/api/command` | POST `{action, value}` | Generic commands (`power`, `volume`, `input`, `play`, `bass`, `treble`, `digitalFilter`, `listeningMode`, `musicOptimizer`, `phaseMatchingBass`, `tuner`, `tunerPreset`, `rds`, `seek`, `repeat`, `shuffle`, `firmware`, `sleep`, `dimmer`, `raw`). `power: "on"` while disconnected triggers Wake-on-LAN and replies `{ok:true, waking:true}` |
+| `/api/discover` | GET | UDP discovery (`ECNQSTN`): receivers found on the LAN with model, host and port |
 | `/api/list/*` | various | USB/NET list navigation (`refresh`, `select`, `back`, `up`, `down`, `snapshot`). `select` accepts `{id, folder}`; it switches to list mode when the device is playing |
 | `/api/cd/*` | various | MusicBrainz lookup/search/release, track alignment, tracklist durations |
 | `/api/lyrics` | GET | Lyrics proxy (multiple sources, first match) |
@@ -251,14 +298,16 @@ This controller is built for the **Pioneer X-HM86D**, but it can be used with ot
 - DAC digital filter: `DGF` (Slow / Sharp / Short)
 - Network playback status: `NST`, `NTI`, `NAT`, `NAL`, `NTR`, `NTM`
 - Album art: `NJA`
+- Optional extras (shown only if the device answers): `LMD` (listening mode), `MOT` (Music Optimizer), `PMB` (Phase Matching Bass), `TUN` / `PRS` (tuner), `FWV` (firmware)
+- Device discovery: UDP `ECNQSTN` (broadcast, port 60128)
 
 ### Optional (built-in CD player)
 If the receiver has an integrated CD player, these commands enable CD support:
 - `CST` (CD play status)
 - `DST` (disc status / disc inserted)
-- `CCD` (CD operations: `PLAY`, `STOP`, `PAUSE`, `SKIP.F`, `SKIP.R`)
+- `CCD` (CD operations: `PLAY`, `STOP`, `PAUSE`, `SKIP.F`, `SKIP.R`, `REPEAT`, `RANDOM`)
 
-> ⚠️ **Note:** input selector codes (`SLI`) vary by model. If your receiver uses different codes than the HM86D, you may need to update the input map in the code. Zone 2/3, tuner, listening mode (`LMD`), HDMI CEC and other model-specific features are not yet implemented.
+> ⚠️ **Note:** input selector codes (`SLI`) vary by model. If your receiver uses different codes than the HM86D, you may need to update the input map in the code. Zone 2/3, HDMI CEC, RI control and per-speaker level adjustments are still **not** implemented — they do not exist on the X-HM86D (stereo system without HDMI output or multi-zone).
 
 ## 🧩 Compatibility with other models
 
@@ -272,9 +321,9 @@ The transport layer (TCP + ISCP framing on port 60128) is shared by the whole **
 | **Yamaha / Denon / Marantz** | 🔴 None | Different protocols (YNCA, Denon ASCII telnet). Requires rewriting the client. |
 
 ### To generalize
-1. **Feature detection** via `IFN`/`FWV`/`DVC` responses (see `crowbarz/aiopioneer`).
+1. **Feature detection** — already implemented: the client records every answered command in `state.supported` and the UI renders each panel only when the receiver confirms support (`IFN`/`FWV`/`DVC` style introspection can be added on top of it, see `crowbarz/aiopioneer`).
 2. **Per-model config files** (e.g. `models/hm86d.json`) with `SLI` codes and enabled features instead of hardcoded `INPUTS`.
-3. **Modular UI** — conditionally render CD panel, Zone controls, tuner, etc.
+3. **Modular UI** — the CD panel, tuner panel, listening mode and tone extras are already conditionally rendered.
 4. An **eISCP simulator** (like `avrpi/lib/fake-device.js`) for testing without hardware.
 
 > The `onkyo-eiscp` command database (YAML) and `aiopioneer` decoders are excellent references for extending support.
@@ -316,11 +365,17 @@ The build output is an unsigned (ad-hoc) `.app` plus a `.dmg`. See [`desktop/REA
 pioneer/
 ├── AGENTS.md          # Detailed dev instructions (LLM-friendly)
 ├── README.md          # This file
+├── docs/
+│   ├── AI-PROGRESS.md # Progress log of the AI work sessions (handover)
+│   ├── banner.png     # Hero image
+│   └── screenshot.png # App screenshot
 ├── package.json
 ├── server.js          # Express + eISCP orchestration
 ├── eiscp.js           # TCP client & protocol parser
 ├── public/
 │   └── index.html     # Single-page UI
+├── test/
+│   └── fake-eiscp.js  # Fake eISCP receiver (testing without hardware)
 ├── desktop/           # Standalone macOS app (Tauri 2 + Rust)
 │   ├── README.md      # Build & usage of the desktop app
 │   ├── scripts/
@@ -346,7 +401,7 @@ pioneer/
 
 Contributions are welcome — especially:
 - Per-model input maps and feature flags
-- Additional commands (listening mode, Zone 2/3, tuner, dimmer, sleep)
+- Additional commands (Zone 2/3, HDMI CEC, tuner direct tuning, auto power-off)
 - An eISCP simulator for CI/testing
 - Translations
 

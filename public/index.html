@@ -672,7 +672,93 @@
     background: rgba(255,255,255,0.25);
   }
 
+  /* Utility */
+  .hidden { display: none !important; }
 
+  /* Playback extra: seek / repeat / shuffle */
+  .transport-extra { display: flex; gap: 6px; width: 100%; }
+  .extra-btn {
+    flex: 1;
+    min-width: 0;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 6px 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    cursor: pointer;
+    transition: all .16s;
+    white-space: nowrap;
+  }
+  .extra-btn:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); background: var(--glass-strong); }
+  .extra-btn.active { color: #171105; background: linear-gradient(150deg, var(--gold-soft), var(--gold)); border-color: transparent; }
+  .extra-btn:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* Sintonizzatore FM / DAB */
+  .tuner-display {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 2px;
+  }
+  .tuner-freq { font-size: 23px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--text); }
+  .tuner-preset { font-size: 10.5px; color: var(--muted-2); font-weight: 700; letter-spacing: .6px; }
+  .tuner-band { font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: var(--gold-soft); }
+  .tuner-actions { display: flex; gap: 6px; margin-top: 6px; }
+  .tuner-btn {
+    flex: 1;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 4px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all .16s;
+  }
+  .tuner-btn:hover:not(:disabled) { background: var(--glass-strong); border-color: var(--border-strong); }
+  .tuner-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .tuner-btn.wide { font-size: 10.5px; letter-spacing: .2px; }
+  .tuner-hint { margin-top: 7px; font-size: 10px; line-height: 1.45; color: var(--muted-2); }
+
+  /* Music Optimizer / Phase Matching Bass */
+  .tone-extras { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .16s;
+  }
+  .toggle-row:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); background: var(--glass-strong); }
+  .toggle-row.active { color: #171105; background: linear-gradient(150deg, var(--gold-soft), var(--gold)); border-color: transparent; }
+  .toggle-row:disabled { opacity: .4; cursor: not-allowed; }
+  .toggle-state { font-size: 9.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; opacity: .8; }
+
+  /* Servizio di rete attivo */
+  .net-service { margin-top: 10px; font-size: 11px; color: var(--muted-2); line-height: 1.45; }
+  .net-service b { color: var(--gold-soft); }
+
+  /* Discovery / info dispositivo nella diagnostica */
+  .device-info { font-size: 12px; color: var(--muted); margin-bottom: 12px; line-height: 1.6; }
+  .device-info b { color: var(--gold-soft); font-weight: 700; }
+  .discover-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; }
+  .discover-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--glass); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-size: 12px; }
+  .discover-item .meta { color: var(--muted-2); font-size: 11px; }
+  .discover-item button { background: var(--glass); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; font-size: 11px; cursor: pointer; }
+  .discover-item button:hover { background: var(--glass-strong); border-color: var(--border-strong); }
 
 </style>
 </head>
@@ -686,7 +772,7 @@
       <div class="logo">P</div>
       <div>
         <div class="brand-name">Pioneer <span>HM86D</span></div>
-        <div class="brand-sub">eISCP Network Controller</div>
+        <div class="brand-sub" id="brandSub">eISCP Network Controller</div>
       </div>
     </div>
     <div class="top-actions">
@@ -872,7 +958,36 @@
             <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.6"/></svg>
           </button>
         </div>
+        <div class="transport-extra" id="transportExtra">
+          <button type="button" class="extra-btn" id="seekBack" title="Rewind (NET/USB)" aria-label="Rewind" disabled>«</button>
+          <button type="button" class="extra-btn" id="repeatBtn" title="Repeat" aria-label="Repeat" disabled>Repeat</button>
+          <button type="button" class="extra-btn" id="shuffleBtn" title="Shuffle" aria-label="Shuffle" disabled>Shuffle</button>
+          <button type="button" class="extra-btn" id="seekFwd" title="Fast forward (NET/USB)" aria-label="Fast forward" disabled>»</button>
+        </div>
         <div class="play-state" id="playState">—</div>
+      </section>
+
+      <section class="panel glass compact tuner-panel hidden" id="tunerPanel">
+        <div class="panel-head">
+          <h2>Tuner</h2>
+          <span class="tuner-band" id="tunerBand">—</span>
+        </div>
+        <div class="tuner-display">
+          <span class="tuner-freq" id="tunerFreq">—</span>
+          <span class="tuner-preset" id="tunerPreset">P—</span>
+        </div>
+        <div class="tuner-actions">
+          <button type="button" class="tuner-btn" id="tunerDown" title="Tune down" aria-label="Sintonizza giù">−</button>
+          <button type="button" class="tuner-btn" id="tunerUp" title="Tune up" aria-label="Sintonizza su">+</button>
+        </div>
+        <div class="tuner-actions">
+          <button type="button" class="tuner-btn wide" id="presetDown" title="Preset precedente">Preset −</button>
+          <button type="button" class="tuner-btn wide" id="presetUp" title="Preset successivo">Preset +</button>
+        </div>
+        <div class="tuner-actions">
+          <button type="button" class="tuner-btn wide" id="rdsBtn" title="Cambia informazione RDS mostrata sul ricevitore">RDS</button>
+        </div>
+        <div class="tuner-hint" id="tunerHint">—</div>
       </section>
 
       <section class="panel glass compact mini">
@@ -937,11 +1052,29 @@
           </div>
           <div class="dac-hint" id="dacFilterHint">—</div>
         </div>
+        <div class="tone-extras">
+          <button type="button" class="toggle-row hidden" id="musicOptBtn" disabled>
+            <span>Music Optimizer</span><span class="toggle-state" id="musicOptState">—</span>
+          </button>
+          <button type="button" class="toggle-row hidden" id="pmbBtn" disabled>
+            <span>Phase Matching Bass</span><span class="toggle-state" id="pmbState">—</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel glass compact hidden" id="listeningPanel">
+        <div class="panel-head">
+          <h2>Modalità di ascolto</h2>
+          <span class="dac-filter-value" id="listeningValue">—</span>
+        </div>
+        <select id="listeningSel" disabled aria-label="Modalità di ascolto"></select>
+        <div class="dac-hint" id="listeningHint">—</div>
       </section>
 
       <section class="panel glass">
         <div class="panel-head"><h2>Source</h2></div>
         <div class="source-groups" id="sourcesGrid"></div>
+        <div class="net-service hidden" id="netServiceInfo"></div>
         <div id="cdInfoPanel">
           <h3>CD Info (MusicBrainz)</h3>
           <input type="text" id="cdDiscId" placeholder="CD Disc ID (optional)">
@@ -976,7 +1109,11 @@
         <button id="saveHost">Save IP</button>
         <button id="diagBtn">Test</button>
         <button id="wolBtn">Wake-on-LAN</button>
+        <button id="discoverBtn">Trova ricevitore</button>
       </div>
+      <div class="device-info" id="deviceInfo"></div>
+      <div class="device-info" id="buildInfo"></div>
+      <div id="discoverOut"></div>
       <div id="diagOut"></div>
       <pre id="log" class="log"></pre>
     </div>
@@ -990,6 +1127,9 @@ let state = null;
 let status = null;
 let inputs = {};
 let sourceGroups = [];   // catalogo gruppi sorgenti ricevuto da /api/state
+let listeningModes = {}; // catalogo modalità di ascolto (LMD) ricevuto da /api/state
+let networkServices = {};// catalogo servizi di rete (NSV) ricevuto da /api/state
+let appBuild = null;     // versione + data di build (serve a capire se è l'ultima)
 let artKey = null;
 let artRetry = 0;
 let artUrlLoaded = null;
@@ -1004,6 +1144,7 @@ let snapshotTimer = null;
 let snapshotStartedAt = 0;
 const SNAPSHOT_TIMEOUT_MS = 12000; // dopo 12 s mostra comunque quanto raccolto
 let lyricsCache = {}; // chiave "artista - titolo" -> { text, source }
+let lyricsPending = {}; // ricerche in corso (evita richieste duplicate)
 let currentLyricsKey = null;
 
 // --- Utilities -----------------------------------------------------------
@@ -1303,12 +1444,203 @@ function renderInputChips(current) {
   }
 }
 
+// --- Funzionalità avanzate (ascolto, tuner, tono, rete) --------------------
+// I controlli sono mostrati solo se il ricevitore ha dimostrato di
+// supportare il comando corrispondente (state.supported) e in base alla
+// sorgente attiva: è la stessa logica di feature detection usata nelle app
+// native per i modelli supportati.
+function isConnected() {
+  return !!(status && status.connected);
+}
+
+function isMediaSource(code) {
+  return ['2B', '29', '2A', '2C', '2D'].includes(code);
+}
+
+function isCdSourceCode(code) {
+  return code === '23';
+}
+
+function isTunerSource(code) {
+  return code === '24' || code === '33';
+}
+
+function renderListeningMode(st) {
+  const panel = $('listeningPanel');
+  const sel = $('listeningSel');
+  if (!panel || !sel) return;
+  const supported = st.supported || {};
+  const available = !!supported.LMD;
+  panel.classList.toggle('hidden', !available);
+  if (!available) return;
+
+  const current = st.listeningMode || null;
+  if (sel.options.length === 0) {
+    Object.keys(listeningModes).forEach((code) => {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = listeningModes[code];
+      sel.appendChild(opt);
+    });
+  }
+  // Alcuni firmware rispondono con il nome della modalità invece del codice:
+  // in quel caso si mostra il testo ma il selettore non può essere usato.
+  const isCode = /^[0-9A-F]{2}$/.test(String(current || ''));
+  if (isCode && !sel.querySelector('option[value="' + current + '"]')) {
+    const opt = document.createElement('option');
+    opt.value = current;
+    opt.textContent = 'Modalità ' + current;
+    sel.appendChild(opt);
+  }
+  if (isCode) sel.value = current;
+  sel.disabled = !isConnected() || !isCode;
+  const label = current ? (listeningModes[current] || current) : '—';
+  $('listeningValue').textContent = label;
+  $('listeningHint').textContent = current
+    ? 'Modalità attiva: ' + label + '.'
+    : 'Il ricevitore non ha comunicato la modalità di ascolto.';
+}
+
+function renderTuner(st) {
+  const panel = $('tunerPanel');
+  if (!panel) return;
+  const active = isTunerSource(st.input);
+  panel.classList.toggle('hidden', !active);
+  if (!active) return;
+
+  const band = st.tunerBand || (st.input === '33' ? 'DAB' : 'FM');
+  $('tunerBand').textContent = band;
+  $('tunerFreq').textContent = st.tunerFrequencyText || (st.input === '33' ? 'DAB' : '—');
+  $('tunerPreset').textContent = st.tunerPreset ? 'Preset ' + st.tunerPreset : 'Preset —';
+
+  const hints = [];
+  if (st.input === '33') {
+    hints.push('DAB: il servizio e le informazioni PTY restano sul display del ricevitore.');
+  }
+  hints.push('+/− = ricerca stazioni, Preset = memorie radio, RDS = dato mostrato sul display.');
+  $('tunerHint').textContent = hints.join(' ');
+
+  ['tunerUp', 'tunerDown', 'presetUp', 'presetDown', 'rdsBtn'].forEach((id) => {
+    const el = $(id);
+    if (el) el.disabled = !isConnected();
+  });
+}
+
+function renderToneExtras(st) {
+  const supported = st.supported || {};
+
+  const mot = $('musicOptBtn');
+  if (mot) {
+    mot.classList.toggle('hidden', !supported.MOT);
+    const on = st.musicOptimizer === 'on';
+    mot.classList.toggle('active', on);
+    mot.disabled = !isConnected();
+    $('musicOptState').textContent = st.musicOptimizer ? (on ? 'ON' : 'OFF') : '—';
+  }
+
+  const pmb = $('pmbBtn');
+  if (pmb) {
+    pmb.classList.toggle('hidden', !supported.PMB);
+    const on = st.phaseMatchingBass === 'on';
+    pmb.classList.toggle('active', on);
+    pmb.disabled = !isConnected();
+    $('pmbState').textContent = st.phaseMatchingBass ? (on ? 'ON' : 'OFF') : '—';
+  }
+}
+
+function renderTransportExtra(st) {
+  const media = isMediaSource(st.input);
+  const cd = isCdSourceCode(st.input);
+
+  const seekBack = $('seekBack');
+  const seekFwd = $('seekFwd');
+  if (seekBack) {
+    seekBack.classList.toggle('hidden', !media);
+    seekBack.disabled = !isConnected();
+  }
+  if (seekFwd) {
+    seekFwd.classList.toggle('hidden', !media);
+    seekFwd.disabled = !isConnected();
+  }
+
+  const repeat = $('repeatBtn');
+  const shuffle = $('shuffleBtn');
+  const showModes = media || cd;
+  if (repeat) {
+    repeat.classList.toggle('hidden', !showModes);
+    repeat.disabled = !isConnected();
+    const on = cd ? (st.cdRepeat === 'R' || st.cdRepeat === '1') : !!st.netRepeat;
+    repeat.classList.toggle('active', on);
+    repeat.textContent = (cd && st.cdRepeat === '1') ? 'Repeat 1' : 'Repeat';
+    repeat.title = cd ? 'Repeat (CD)' : 'Repeat (NET/USB)';
+  }
+  if (shuffle) {
+    shuffle.classList.toggle('hidden', !showModes);
+    shuffle.disabled = !isConnected();
+    const on = cd ? st.cdShuffle === 'S' : !!st.netShuffle;
+    shuffle.classList.toggle('active', on);
+    shuffle.title = cd ? 'Shuffle (CD)' : 'Shuffle (NET/USB)';
+  }
+}
+
+function renderNetService(st) {
+  const el = $('netServiceInfo');
+  if (!el) return;
+  const raw = String(st.networkService || '').trim();
+  if (st.input !== '2B' || !raw) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  const code = raw.slice(0, 2).toUpperCase();
+  const name = networkServices[code] || raw;
+  el.classList.remove('hidden');
+  el.innerHTML = 'Servizio di rete: <b>' + esc(name) + '</b>';
+}
+
+function renderDeviceInfo(st) {
+  const el = $('deviceInfo');
+  if (!el) return;
+  const parts = [];
+  if (st.deviceModel) parts.push('Modello <b>' + esc(st.deviceModel) + '</b>');
+  if (st.firmware) parts.push('Firmware <b>' + esc(st.firmware) + '</b>');
+  const supported = Object.keys(st.supported || {});
+  if (supported.length) parts.push('Comandi supportati: <b>' + supported.length + '</b>');
+  el.innerHTML = parts.length
+    ? parts.join(' · ')
+    : 'Modello e firmware non disponibili: il ricevitore potrebbe essere in standby.';
+}
+
+// Versione e data di build: permettono di capire se l'app in esecuzione
+// è l'ultima release (la build desktop copia i file, quindi la data cambia).
+function renderBuildInfo() {
+  const el = $('buildInfo');
+  const sub = $('brandSub');
+  if (!appBuild) {
+    if (el) el.textContent = '';
+    return;
+  }
+  const version = appBuild.version || '?';
+  if (sub) sub.textContent = 'eISCP Network Controller · v' + version;
+  if (!el) return;
+  const parts = ['App <b>v' + esc(version) + '</b>'];
+  if (appBuild.buildTime) {
+    const date = new Date(appBuild.buildTime);
+    parts.push('build <b>' + esc(isNaN(date.getTime()) ? appBuild.buildTime : date.toLocaleString()) + '</b>');
+  }
+  if (appBuild.node) parts.push('Node ' + esc(appBuild.node));
+  el.innerHTML = parts.join(' · ');
+}
+
 // --- State rendering -----------------------------------------------------
 function setEnabled(on) {
   [
     'volSlider', 'volUp', 'volDown', 'muteBtn',
     'prevBtn', 'playBtn', 'stopBtn', 'nextBtn',
     'sleepSel', 'dimmerSel',
+    'seekBack', 'seekFwd', 'repeatBtn', 'shuffleBtn',
+    'tunerUp', 'tunerDown', 'presetUp', 'presetDown', 'rdsBtn',
+    'listeningSel', 'musicOptBtn', 'pmbBtn',
   ].forEach((id) => { const el = $(id); if (el) el.disabled = !on; });
   // Il pulsante Accendi resta sempre attivo: da offline invia un Wake-on-LAN.
   const pb = $('powerBtn');
@@ -1361,11 +1693,23 @@ const DAC_OPTIONS = {
 
 // --- Testi canzone -----------------------------------------------------------
 // Cerca su più fonti e restituisce solo la PRIMA versione trovata.
+// Le richieste in corso sono deduplicate: senza questo, ogni aggiornamento
+// di stato (arriva spesso dal dispositivo) rilanciava la stessa ricerca.
 async function fetchLyrics(artist, title) {
   if (!artist || !title) return null;
   const key = (artist + ' - ' + title).toLowerCase();
   if (lyricsCache[key]) return lyricsCache[key];
+  if (lyricsPending[key]) return lyricsPending[key];
 
+  lyricsPending[key] = requestLyrics(artist, title, key);
+  try {
+    return await lyricsPending[key];
+  } finally {
+    delete lyricsPending[key];
+  }
+}
+
+async function requestLyrics(artist, title, key) {
   console.log('[lyrics] searching lyrics for:', artist, title);
 
   const sources = [
@@ -1669,6 +2013,15 @@ function renderState(st) {
     if (map[st.dimmer] && $('dimmerSel').value !== st.dimmer) $('dimmerSel').value = st.dimmer;
   }
 
+  // Pannelli condizionali: modalità di ascolto, tuner, tono extra, seek /
+  // repeat / shuffle, servizio di rete e info dispositivo.
+  renderListeningMode(st);
+  renderTuner(st);
+  renderToneExtras(st);
+  renderTransportExtra(st);
+  renderNetService(st);
+  renderDeviceInfo(st);
+
   // Album art
   updateArt(st);
 }
@@ -1745,6 +2098,45 @@ document.querySelectorAll('.dac-option').forEach((btn) => {
     command('digitalFilter', value);
   });
 });
+
+// --- Modalità di ascolto (LMD), tono extra, seek / repeat / shuffle -------
+const listeningSel = $('listeningSel');
+if (listeningSel) {
+  listeningSel.addEventListener('change', () => {
+    command('listeningMode', listeningSel.value);
+  });
+}
+
+const musicOptBtn = $('musicOptBtn');
+if (musicOptBtn) {
+  musicOptBtn.addEventListener('click', () => command('musicOptimizer', 'toggle'));
+}
+
+const pmbBtn = $('pmbBtn');
+if (pmbBtn) {
+  pmbBtn.addEventListener('click', () => command('phaseMatchingBass', 'toggle'));
+}
+
+const seekBackBtn = $('seekBack');
+if (seekBackBtn) seekBackBtn.addEventListener('click', () => command('seek', 'backward'));
+const seekFwdBtn = $('seekFwd');
+if (seekFwdBtn) seekFwdBtn.addEventListener('click', () => command('seek', 'forward'));
+const repeatBtn = $('repeatBtn');
+if (repeatBtn) repeatBtn.addEventListener('click', () => command('repeat'));
+const shuffleBtn = $('shuffleBtn');
+if (shuffleBtn) shuffleBtn.addEventListener('click', () => command('shuffle'));
+
+// --- Sintonizzatore FM / DAB ----------------------------------------------
+const tunerUpBtn = $('tunerUp');
+if (tunerUpBtn) tunerUpBtn.addEventListener('click', () => command('tuner', 'up'));
+const tunerDownBtn = $('tunerDown');
+if (tunerDownBtn) tunerDownBtn.addEventListener('click', () => command('tuner', 'down'));
+const presetUpBtn = $('presetUp');
+if (presetUpBtn) presetUpBtn.addEventListener('click', () => command('tunerPreset', 'up'));
+const presetDownBtn = $('presetDown');
+if (presetDownBtn) presetDownBtn.addEventListener('click', () => command('tunerPreset', 'down'));
+const rdsBtn = $('rdsBtn');
+if (rdsBtn) rdsBtn.addEventListener('click', () => command('rds', 'up'));
 
 function updatePlayIcon(isPlaying) {
   const icon = $('playIcon');
@@ -1980,6 +2372,52 @@ $('saveHost').addEventListener('click', async () => {
 $('wolBtn').addEventListener('click', async () => {
   await fetch('/api/wol', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   toast('Magic packet inviato');
+});
+
+// --- Discovery UDP (ECNQSTN): trova i ricevitori sulla rete locale ---------
+$('discoverBtn').addEventListener('click', async () => {
+  const out = $('discoverOut');
+  if (!out) return;
+  out.innerHTML = '<div class="hint">Ricerca dei ricevitori in corso…</div>';
+  try {
+    const r = await fetch('/api/discover?timeout=2200');
+    const d = await r.json();
+    const devices = d.devices || [];
+    if (!devices.length) {
+      out.innerHTML = '<div class="hint">Nessun ricevitore trovato. Verifica che sia acceso e sulla stessa rete.</div>';
+      return;
+    }
+    const html = devices.map((dev) => {
+      const current = dev.host === d.currentHost;
+      return `<div class="discover-item">
+        <div>
+          <div><b>${esc(dev.model || 'unknown')}</b></div>
+          <div class="meta">${esc(dev.host)}:${esc(dev.port)}${dev.area ? ' · ' + esc(dev.area) : ''}${current ? ' · attivo' : ''}</div>
+        </div>
+        ${current ? '' : `<button type="button" data-host="${esc(dev.host)}" data-port="${esc(dev.port)}">Usa</button>`}
+      </div>`;
+    }).join('');
+    out.innerHTML = '<div class="discover-list">' + html + '</div>';
+    out.querySelectorAll('button[data-host]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const host = btn.dataset.host;
+        const port = Number(btn.dataset.port) || 60128;
+        try {
+          await fetch('/api/host', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, port }),
+          });
+          $('hostInput').value = host;
+          toast('Ricevitore attivo: ' + host);
+        } catch (e) {
+          toast('Errore: ' + e.message);
+        }
+      });
+    });
+  } catch (e) {
+    out.innerHTML = '<div class="hint">Errore durante la ricerca: ' + esc(e.message) + '</div>';
+  }
 });
 
 // --- Live updates via SSE ------------------------------------------------
@@ -2405,6 +2843,10 @@ async function init() {
     const d = await r.json();
     inputs = d.inputs || {};
     sourceGroups = d.sourceGroups || [];
+    listeningModes = d.listeningModes || {};
+    networkServices = d.networkServices || {};
+    appBuild = d.build || null;
+    renderBuildInfo();
     renderStatus(d.status);
     renderState(d.state);
     // La lista USB/NET completa viene caricata dal server all'avvio e ad ogni
