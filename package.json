@@ -1,6 +1,6 @@
 {
   "name": "pioneer_player",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Web controller for Pioneer/Onkyo HM86D using the eISCP protocol (TCP 60128)",
   "main": "server.js",
   "scripts": {

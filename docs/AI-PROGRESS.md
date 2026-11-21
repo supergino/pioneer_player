@@ -243,7 +243,28 @@ il log in `~/Library/Logs/com.andrea.pioneer/server.log`.
    Requisiti da rispettare: nuovo progetto, nessuna modifica a `pioneer`,
    riuso dell'endpoint `/api/lyrics` o di un proxy equivalente.
 
-## 10. File toccati in questa sessione
+## 11. Sessione recente — copertine, P.BASS, navigazione USB
+
+### Modifiche
+
+- **Copertina album (cover art)**:
+  - `server.js`: al cambio traccia su USB/NET azzera l'art stantia e richiede `NJA REQ`. `GET /api/art` prova nell'ordine: URL `NJA`, `/album_art.cgi` del ricevitore (`folder.jpg`/`folder.png`), ricerca online per artista+album (iTunes → Deezer → Cover Art Archive, disattivabile con `ONLINE_COVER=0`). Fallback corretto da `state.host` a `client.host`. Restituisce 404 se `playStatus` non è `play`/`pause`.
+  - `public/index.html`: `isPlaybackActive()` — non chiede né mostra alcuna cover finché non c'è riproduzione attiva (evita cover a caso durante la navigazione cartelle).
+- **P.BASS / Bass Enhancer (`PBS`)**:
+  - `eiscp.js`: nuovo campo `state.pBass`, parsing risposta `PBS` (`00` off, `01` on), `PBS QSTN` in polling e `queryAll()`.
+  - `server.js`: azione `/api/command` → `pBass` (`on`/`off`/`toggle`), invia `PBS 01`/`PBS 00`, riverifica con `PBS QSTN` dopo 300 ms.
+  - `public/index.html`: switch `#pBassBtn` (`.toggle-row` ON/OFF) sotto il filtro DAC, visibile solo se `state.supported.PBS` è true, click invia `command('pBass', 'toggle')`.
+- **Navigazione tracklist USB**:
+  - `public/index.html`: rimossi i bottoni ↑ Up e ↓ Down, le funzioni `listUp()`/`listDown()` e i relativi listener. Rimangono solo **← Back** e **↻ Refresh**.
+  - `fake-eiscp.js`: aggiunta risposta `PBSQSTN: '01'`.
+
+### Verifica
+
+- `node --check server.js`, `eiscp.js`, `public/index.html` (inline JS): OK.
+- Test con simulatore: `PBS` richiesto e risposto, `/api/art` restituisce 404 con `playStatus=stop`.
+- App desktop ricompilata e installata su `/Applications/Pioneer Controller.app`.
+
+## 10. File toccati in questa sessione (storico)
 
 ```
 AGENTS.md            documentazione per le AI (aggiornata)

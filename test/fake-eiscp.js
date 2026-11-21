@@ -31,6 +31,7 @@ const RESPONSES = {
   'LMDQSTN': '00',
   'MOTQSTN': '01',
   'PMBQSTN': '00',
+  'PBSQSTN': '01',
   'FWVQSTN': 'v0.0.0-fake',
   'TUNQSTN': 'F10000',
   'PRSQSTN': '05',

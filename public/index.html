@@ -188,6 +188,7 @@
   .dac-option.active { color: #171105; background: linear-gradient(150deg, var(--gold-soft), var(--gold)); border-color: transparent; box-shadow: 0 4px 14px rgba(217,171,91,0.22); }
   .dac-option:disabled { opacity: .4; cursor: not-allowed; }
   .dac-hint { margin-top: 7px; font-size: 10px; line-height: 1.45; color: var(--muted-2); min-height: 2.9em; }
+  .p-bass-field { margin-top: 10px; margin-bottom: 0; }
   .panel.compact .knob { width: 64px; height: 64px; }
   .panel.compact .knob-body { inset: 10px; }
   .panel.compact .knob-tick { height: 14px; top: 5px; }
@@ -771,7 +772,7 @@
     <div class="brand">
       <div class="logo">P</div>
       <div>
-        <div class="brand-name">Pioneer <span>HM86D</span></div>
+        <div class="brand-name">Pioneer <span id="deviceModel">HM86D</span></div>
         <div class="brand-sub" id="brandSub">eISCP Network Controller</div>
       </div>
     </div>
@@ -793,8 +794,6 @@
       <div class="panel-head">
         <h2 id="listTitle">USB Tracklist</h2>
         <div style="display: flex; gap: 4px;">
-          <button class="panel-action" id="listUpBtn" title="Up">↑</button>
-          <button class="panel-action" id="listDownBtn" title="Down">↓</button>
           <button class="panel-action" id="listBackBtn" title="Back" style="display: none;">←</button>
           <button class="panel-action" id="listRefreshBtn" title="Refresh list">↻</button>
         </div>
@@ -816,27 +815,30 @@
       </div>
     </section>
       <section class="panel glass">
-        <div class="panel-head"><h2>Sistema</h2></div>
-        <div class="field">
-          <label for="sleepSel">Sleep timer</label>
-          <select id="sleepSel" disabled>
-            <option value="off">Off</option>
-            <option value="10">10 min</option>
-            <option value="20">20 min</option>
-            <option value="30">30 min</option>
-            <option value="60">60 min</option>
-            <option value="90">90 min</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="dimmerSel">Dimmer display</label>
-          <select id="dimmerSel" disabled>
-            <option value="00">Bright</option>
-            <option value="01">Dim</option>
-            <option value="02">Dark</option>
-            <option value="08">Off</option>
-            <option value="DIM">Toggle</option>
-          </select>
+        <div class="panel-head"><h2>Source</h2></div>
+        <div class="source-groups" id="sourcesGrid"></div>
+        <div class="net-service hidden" id="netServiceInfo"></div>
+        <div id="cdInfoPanel">
+          <h3>CD Info (MusicBrainz)</h3>
+          <input type="text" id="cdDiscId" placeholder="CD Disc ID (optional)">
+          <div class="cd-row">
+            <input type="text" id="cdArtist" placeholder="Artist (optional)">
+            <input type="text" id="cdAlbum" placeholder="Album title (optional)">
+          </div>
+          <button id="cdLookupBtn">Search MusicBrainz</button>
+          <div id="cdResult"></div>
+          <div class="cd-track-sync">
+            <span>Current track: <strong id="cdTrackNum">—</strong></span>
+            <button type="button" class="cd-sync-btn" id="cdTrackPrev" title="Align counter to previous track">−</button>
+            <button type="button" class="cd-sync-btn" id="cdTrackNext" title="Align counter to next track">+</button>
+          </div>
+          <div class="cd-sync-hint">The receiver does not report the CD track number: the counter follows skips sent from the app. Use ± to realign it with the device display.</div>
+          <div id="cdSelectedPanel">
+            <h3>Tracklist CD selezionata</h3>
+            <div class="cd-selected-meta" id="cdSelectedMeta"></div>
+            <div class="cd-duration-note" id="cdDurationNote"></div>
+            <div id="cdSelectedTracks"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -1051,6 +1053,10 @@
             <button type="button" class="dac-option" data-dac="02" title="Fast and dynamic attack: more rhythm, ideal for rock and electronics" disabled>Short</button>
           </div>
           <div class="dac-hint" id="dacFilterHint">—</div>
+          <button type="button" class="toggle-row hidden" id="pBassBtn" disabled>
+            <span>P.BASS · Bass Enhancer</span>
+            <span class="toggle-state" id="pBassState">OFF</span>
+          </button>
         </div>
         <div class="tone-extras">
           <button type="button" class="toggle-row hidden" id="musicOptBtn" disabled>
@@ -1072,30 +1078,27 @@
       </section>
 
       <section class="panel glass">
-        <div class="panel-head"><h2>Source</h2></div>
-        <div class="source-groups" id="sourcesGrid"></div>
-        <div class="net-service hidden" id="netServiceInfo"></div>
-        <div id="cdInfoPanel">
-          <h3>CD Info (MusicBrainz)</h3>
-          <input type="text" id="cdDiscId" placeholder="CD Disc ID (optional)">
-          <div class="cd-row">
-            <input type="text" id="cdArtist" placeholder="Artist (optional)">
-            <input type="text" id="cdAlbum" placeholder="Album title (optional)">
-          </div>
-          <button id="cdLookupBtn">Search MusicBrainz</button>
-          <div id="cdResult"></div>
-          <div class="cd-track-sync">
-            <span>Current track: <strong id="cdTrackNum">—</strong></span>
-            <button type="button" class="cd-sync-btn" id="cdTrackPrev" title="Align counter to previous track">−</button>
-            <button type="button" class="cd-sync-btn" id="cdTrackNext" title="Align counter to next track">+</button>
-          </div>
-          <div class="cd-sync-hint">The receiver does not report the CD track number: the counter follows skips sent from the app. Use ± to realign it with the device display.</div>
-          <div id="cdSelectedPanel">
-            <h3>Tracklist CD selezionata</h3>
-            <div class="cd-selected-meta" id="cdSelectedMeta"></div>
-            <div class="cd-duration-note" id="cdDurationNote"></div>
-            <div id="cdSelectedTracks"></div>
-          </div>
+        <div class="panel-head"><h2>Sistema</h2></div>
+        <div class="field">
+          <label for="sleepSel">Sleep timer</label>
+          <select id="sleepSel" disabled>
+            <option value="off">Off</option>
+            <option value="10">10 min</option>
+            <option value="20">20 min</option>
+            <option value="30">30 min</option>
+            <option value="60">60 min</option>
+            <option value="90">90 min</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dimmerSel">Dimmer display</label>
+          <select id="dimmerSel" disabled>
+            <option value="00">Bright</option>
+            <option value="01">Dim</option>
+            <option value="02">Dark</option>
+            <option value="08">Off</option>
+            <option value="DIM">Toggle</option>
+          </select>
         </div>
       </section>
      </aside>
@@ -1134,6 +1137,9 @@ let artKey = null;
 let artRetry = 0;
 let artUrlLoaded = null;
 let lastTrackId = '';
+// Sorgenti per cui il server può cercare la copertina anche senza URL NJA
+// (/album_art.cgi del ricevitore + ricerca online per artista/album).
+const DEVICE_ART_INPUTS = ['29', '2A', '2B', '2C', '2D', '2E'];
 let usbList = { items: [], total: 0, complete: false };
 let searchTerm = '';
 let cdSearchTerm = '';
@@ -1255,6 +1261,11 @@ function setArt(src, force = false) {
   img.src = src;
 }
 
+// Mostra la copertina solo se c'è effettivamente riproduzione (play/pausa).
+function isPlaybackActive(st) {
+  return st && (st.playStatus === 'play' || st.playStatus === 'pause');
+}
+
 function updateArt(st) {
   const frame = $('coverFrame');
   const cdMode = st.input === '23';
@@ -1275,16 +1286,11 @@ function updateArt(st) {
     return;
   }
 
-  const url = st.albumArtUrl;
-  const version = st.albumArtVersion || 0;
-
-  // Identifica la traccia corrente per forzare il refresh della cover
-  // quando cambia brano anche se l'URL/version del dispositivo non sono cambiati.
-  const trackId = (st.title || '') + '||' + (st.artist || '') + '||' + (st.album || '');
-  const forceReload = trackId !== lastTrackId;
-  lastTrackId = trackId;
-
-  if (!url) {
+  // Durante la sola navigazione delle cartelle USB/NET il ricevitore aggiorna
+  // titolo/artista della voce evidenziata, ma non sta suonando: non si deve
+  // mostrare alcuna cover (e non si deve cercare online), altrimenti
+  // apparirebbero immagini a caso.
+  if (!isPlaybackActive(st)) {
     if (artKey !== null) {
       artKey = null;
       artUrlLoaded = null;
@@ -1293,13 +1299,39 @@ function updateArt(st) {
     return;
   }
 
-  const isData = url.startsWith('data:');
-  const key = url + '#' + version;
+  const url = typeof st.albumArtUrl === 'string' && st.albumArtUrl ? st.albumArtUrl : null;
+  const version = st.albumArtVersion || 0;
+
+  // Identifica la traccia corrente per forzare il refresh della cover
+  // quando cambia brano anche se l'URL/version del dispositivo non sono cambiati.
+  const trackId = (st.title || '') + '||' + (st.artist || '') + '||' + (st.album || '');
+  const forceReload = trackId !== lastTrackId;
+  lastTrackId = trackId;
+
+  // Su USB/NET/streaming il server sa trovare la copertina anche senza URL
+  // NJA: prova /album_art.cgi del ricevitore e poi la ricerca online per
+  // artista + album. Per le altre sorgenti serve per forza un URL del device.
+  const canFallback = DEVICE_ART_INPUTS.indexOf(st.input) >= 0;
+  if (!url && !canFallback) {
+    if (artKey !== null) {
+      artKey = null;
+      artUrlLoaded = null;
+      showCoverPlaceholder();
+    }
+    return;
+  }
+
+  const isData = !!url && url.startsWith('data:');
+  // Senza URL del dispositivo la chiave include la traccia: a parità di
+  // versione la copertina va comunque ricercata di nuovo al cambio brano.
+  const key = (url || 'device') + '#' + version + '#' + (url ? '' : trackId);
   if (!forceReload && key === artKey) return;
 
   artKey = key;
   artRetry = 0;
-  artUrlLoaded = isData ? url : '/api/art?v=' + encodeURIComponent(version);
+  artUrlLoaded = isData
+    ? url
+    : '/api/art?v=' + encodeURIComponent(version) + (url ? '' : '&k=' + encodeURIComponent(trackId));
   setArt(artUrlLoaded, forceReload);
 }
 
@@ -1546,6 +1578,16 @@ function renderToneExtras(st) {
     pmb.disabled = !isConnected();
     $('pmbState').textContent = st.phaseMatchingBass ? (on ? 'ON' : 'OFF') : '—';
   }
+
+  // P.BASS / Bass Enhancer (PBS): switch On/Off sotto il filtro DAC.
+  const pBassBtn = $('pBassBtn');
+  if (pBassBtn) {
+    pBassBtn.classList.toggle('hidden', !supported.PBS);
+    const on = st.pBass === 'on';
+    pBassBtn.classList.toggle('active', on);
+    pBassBtn.disabled = !isConnected();
+    $('pBassState').textContent = on ? 'ON' : 'OFF';
+  }
 }
 
 function renderTransportExtra(st) {
@@ -1640,7 +1682,7 @@ function setEnabled(on) {
     'sleepSel', 'dimmerSel',
     'seekBack', 'seekFwd', 'repeatBtn', 'shuffleBtn',
     'tunerUp', 'tunerDown', 'presetUp', 'presetDown', 'rdsBtn',
-    'listeningSel', 'musicOptBtn', 'pmbBtn',
+    'listeningSel', 'musicOptBtn', 'pmbBtn', 'pBassBtn',
   ].forEach((id) => { const el = $(id); if (el) el.disabled = !on; });
   // Il pulsante Accendi resta sempre attivo: da offline invia un Wake-on-LAN.
   const pb = $('powerBtn');
@@ -1943,6 +1985,13 @@ function renderState(st) {
     updatePlayIcon(st.playStatus === 'play');
   }
 
+  // Modello dispositivo rilevato via discovery (ECNQSTN): mostrato in alto
+  // nella barra del brand, se il dispositivo lo ha comunicato.
+  const modelEl = $('deviceModel');
+  if (modelEl && st.deviceModel) {
+    modelEl.textContent = st.deviceModel;
+  }
+
   // Contatore tracce CD
   const cdNumEl = $('cdTrackNum');
   if (cdNumEl) cdNumEl.textContent = cdTrackNum ? String(cdTrackNum) : '—';
@@ -2115,6 +2164,11 @@ if (musicOptBtn) {
 const pmbBtn = $('pmbBtn');
 if (pmbBtn) {
   pmbBtn.addEventListener('click', () => command('phaseMatchingBass', 'toggle'));
+}
+
+const pBassBtn = $('pBassBtn');
+if (pBassBtn) {
+  pBassBtn.addEventListener('click', () => command('pBass', 'toggle'));
 }
 
 const seekBackBtn = $('seekBack');
@@ -2466,7 +2520,7 @@ function syncListMode() {
     listMode = mode;
     const title = $('listTitle');
     if (title) title.textContent = cd ? 'CD Tracklist' : 'USB Tracklist';
-    ['listUpBtn', 'listDownBtn', 'listRefreshBtn'].forEach((id) => {
+    ['listRefreshBtn'].forEach((id) => {
       const el = $(id);
       if (el) el.style.display = cd ? 'none' : '';
     });
@@ -2776,32 +2830,6 @@ function refreshList() {
     });
 }
 
-function listUp() {
-  fetch('/api/list/up', { method: 'POST' })
-    .then((r) => r.json())
-    .then(() => {
-      toast("Up");
-      snapshotStartedAt = Date.now();
-      setTimeout(fetchSnapshot, 600);
-    })
-    .catch((e) => {
-      toast("Error: " + e.message);
-    });
-}
-
-function listDown() {
-  fetch('/api/list/down', { method: 'POST' })
-    .then((r) => r.json())
-    .then(() => {
-      toast("Down");
-      snapshotStartedAt = Date.now();
-      setTimeout(fetchSnapshot, 600);
-    })
-    .catch((e) => {
-      toast("Error: " + e.message);
-    });
-}
-
 function goBack() {
   fetch('/api/list/back', { method: 'POST' })
     .then((r) => r.json())
@@ -2866,9 +2894,6 @@ init()
 // Testi canzone
 $('lyricsToggle').addEventListener('click', toggleLyrics);
 
-// List up/down buttons
-$("listUpBtn").addEventListener("click", listUp);
-$("listDownBtn").addEventListener("click", listDown);
 // List refresh button
 $("listRefreshBtn").addEventListener("click", refreshList);
 // List back button

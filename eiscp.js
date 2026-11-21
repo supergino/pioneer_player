@@ -172,8 +172,14 @@ class EiscpClient extends EventEmitter {
       listeningMode: null,
       musicOptimizer: null,       // Music Optimizer (MOT): 'on' | 'off'
       phaseMatchingBass: null,    // Phase Matching Bass (PMB): 'on' | 'off'
+      pBass: null,                // P.BASS / Bass Enhancer (PBS): 'on' | 'off'
       firmware: null,             // versione firmware (FWV)
-      playStatus: null,
+      playStatus: null,           // 'stop' | 'play' | 'pause' | null
+      npCollecting: false,        // true per 500 ms dopo l'avvio del play: accetta NTI/NAT/NAL
+      npSnapshot: false,          // true dopo la finestra di raccolta: blocca NTI/NAT/NAL
+      npTitle: null,              // titolo del brano in riproduzione (protetto durante navigazione cartelle)
+      npArtist: null,             // artista del brano in riproduzione (protetto durante navigazione cartelle)
+      npAlbum: null,              // album del brano in riproduzione (protetto durante navigazione cartelle)
       title: null,
       artist: null,
       album: null,
@@ -363,6 +369,7 @@ class EiscpClient extends EventEmitter {
       this.send('LMD', 'QSTN');
       this.send('MOT', 'QSTN');
       this.send('PMB', 'QSTN');
+      this.send('PBS', 'QSTN');
       if (this.state.input === '23') {
         // Sorgente CD: il lettore integrato risponde solo ai comandi CD
         // (CST = stato, DST = disco). NST/NTR restano muti.
@@ -499,7 +506,7 @@ class EiscpClient extends EventEmitter {
       ['PWR', 'QSTN'], ['MVL', 'QSTN'], ['AMT', 'QSTN'],
       ['SLI', 'QSTN'], ['LMD', 'QSTN'], ['NST', 'QSTN'],
       ['TFR', 'QSTN'], ['DGF', 'QSTN'], ['SLP', 'QSTN'], ['DIM', 'QSTN'],
-      ['MOT', 'QSTN'], ['PMB', 'QSTN'], ['FWV', 'QSTN'],
+      ['MOT', 'QSTN'], ['PMB', 'QSTN'], ['PBS', 'QSTN'], ['FWV', 'QSTN'],
       ['NTI', 'QSTN'], ['NAT', 'QSTN'], ['NAL', 'QSTN'],
       ['NTR', 'QSTN'], ['NTM', 'QSTN'], ['NSV', 'QSTN'],
       ['CST', 'QSTN'], ['DST', 'QSTN'], ['CTM', 'QSTN'],
@@ -610,6 +617,11 @@ class EiscpClient extends EventEmitter {
         if (parameter === '00') this.state.phaseMatchingBass = 'off';
         else if (parameter === '01') this.state.phaseMatchingBass = 'on';
         break;
+      case 'PBS':
+        // P.BASS / Bass Enhancer: 00 off, 01 on.
+        if (parameter === '00') this.state.pBass = 'off';
+        else if (parameter === '01') this.state.pBass = 'on';
+        break;
       case 'FWV':
         this.state.firmware = String(parameter || '').trim() || null;
         break;
@@ -652,13 +664,53 @@ class EiscpClient extends EventEmitter {
         break;
       case 'NST':
         if (parameter.length) {
-          this.state.playStatus = PLAY_STATES[parameter[0]] || parameter[0];
+          const newStatus = PLAY_STATES[parameter[0]] || parameter[0];
+          const wasPlaying = this.state.playStatus === 'play' || this.state.playStatus === 'pause';
+          this.state.playStatus = newStatus;
+          const isPlaying = newStatus === 'play' || newStatus === 'pause';
+          // Quando inizia la riproduzione di un nuovo brano (anche da pausa),
+          // apri una finestra di 500 ms in cui NTI/NAT/NAL possono aggiornare
+          // i metadati del brano in riproduzione. Dopo la finestra, la
+          // navigazione cartelle non può più sovrascrivere titolo/artista/album.
+          if (newStatus === 'play') {
+            this.npCollecting = true;
+            this.npSnapshot = false;
+            setTimeout(() => {
+              this.npCollecting = false;
+              this.npSnapshot = true;
+              if (this.connected) {
+                this.send('NTI', 'QSTN');
+                this.send('NAT', 'QSTN');
+                this.send('NAL', 'QSTN');
+              }
+            }, 500);
+          }
+          // Quando si ferma, sblocca completamente: la navigazione libera
+          // può aggiornare i metadati.
+          if (wasPlaying && !isPlaying) {
+            this.npCollecting = false;
+            this.npSnapshot = false;
+            this.npTitle = null;
+            this.npArtist = null;
+            this.npAlbum = null;
+          }
         }
         break;
       case 'NTI': {
+        // Durante la riproduzione attiva, dopo la finestra di raccolta (npSnapshot)
+        // non sovrascrivere i metadati con quelli della voce evidenziata nella
+        // navigazione cartelle. Durante npCollecting accetta l'aggiornamento.
+        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+          if (this.npSnapshot) {
+            break;
+          }
+        }
         const title = parameter.replace(/^N\/A$/, null);
         if (title !== this.state.title) {
           this.state.title = title;
+        }
+        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+          this.npTitle = this.state.title;
         }
         break;
       }
@@ -692,10 +744,32 @@ class EiscpClient extends EventEmitter {
         break;
       }
       case 'NAT':
+        // Durante la riproduzione attiva, dopo la finestra di raccolta (npSnapshot)
+        // non sovrascrivere l'artista con quello della voce evidenziata.
+        // Durante npCollecting accetta l'aggiornamento.
+        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+          if (this.npSnapshot) {
+            break;
+          }
+        }
         this.state.artist = parameter.replace(/^N\/A$/, null);
+        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+          this.npArtist = this.state.artist;
+        }
         break;
       case 'NAL':
+        // Durante la riproduzione attiva, dopo la finestra di raccolta (npSnapshot)
+        // non sovrascrivere l'album con quello della voce evidenziata.
+        // Durante npCollecting accetta l'aggiornamento.
+        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+          if (this.npSnapshot) {
+            break;
+          }
+        }
         this.state.album = parameter.replace(/^N\/A$/, null);
+        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+          this.npAlbum = this.state.album;
+        }
         break;
       case 'NTR': {
         // NET/USB Track Info: "<traccia corrente>/<tracce totali>"
@@ -827,7 +901,18 @@ class EiscpClient extends EventEmitter {
             this.state.listLayer = numberOfLayers;
           }
           if (cleanTitle && cleanTitle !== this.state.title) {
-            this.state.title = cleanTitle;
+            // Durante la riproduzione, NLT descrive il brano in riproduzione
+            // (non la lista): non sovrascrivere il titolo se c'è già uno snapshot.
+            if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
+              if (this.npSnapshot) {
+                // snapshot già acquisito: non toccare il titolo
+              } else if (this.npCollecting) {
+                this.state.title = cleanTitle;
+                this.npTitle = this.state.title;
+              }
+            } else {
+              this.state.title = cleanTitle;
+            }
           }
         }
         break;

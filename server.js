@@ -303,44 +303,250 @@ app.get('/api/log', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Album art: il ricevitore espone via eISCP (NJA) un URL all'immagine corrente.
-// Il server la scarica e la serve al browser (evita problemi di permessi LAN,
-// CORS e mixed-content nel browser).
+// Album art
+//
+// Ordine di ricerca della copertina:
+//   1. URL inviato dal dispositivo con NJA (copertina incorporata nel file).
+//   2. Endpoint HTTP del ricevitore (/album_art.cgi), che su USB/NET restituisce
+//      la copertina della traccia corrente, comprese folder.jpg / folder.png.
+//   3. Ricerca online per artista + album/titolo (iTunes, Deezer, Cover Art
+//      Archive): se il dispositivo non ha nessuna immagine si mostra una
+//      copertina plausibile invece del segnaposto.
+//
+// Il server scarica l'immagine e la serve al browser (evita CORS, mixed-content
+// e problemi di permessi LAN nel browser).
 // ---------------------------------------------------------------------------
+
+// Sorgenti per cui il ricevitore può esporre una copertina (USB/NET/streaming).
+const DEVICE_ART_INPUTS = ['29', '2A', '2B', '2C', '2D', '2E'];
+// La ricerca online si può disattivare con ONLINE_COVER=0.
+const ONLINE_COVER = process.env.ONLINE_COVER !== '0';
 
 let artCache = { key: null, buf: null, contentType: 'image/png' };
 const artInflight = new Map();
 
-async function fetchArt(url) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(7000) });
+// La copertina ha senso solo con un brano caricato/avviato. Durante la sola
+// navigazione delle cartelle il ricevitore aggiorna comunque titolo/artista
+// con la voce evidenziata: senza questo controllo comparirebbero copertine
+// "casuali" (anche dalla ricerca online) pur non essendo in riproduzione.
+function isPlaybackActive(st) {
+  return st.playStatus === 'play' || st.playStatus === 'pause';
+}
+
+// Riconosce il formato dai magic bytes: alcuni dispositivi rispondono con
+// content-type sbagliato (es. text/html) pur inviando un'immagine, altri
+// restituiscono una pagina HTML di errore con status 200.
+function imageKind(buf) {
+  if (!buf || buf.length < 16) return null;
+  if (buf[0] === 0xFF && buf[1] === 0xD8) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'image/png';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
+  if (buf.toString('ascii', 0, 2) === 'BM') return 'image/bmp';
+  return null;
+}
+
+async function fetchImage(url) {
+  const r = await fetch(url, {
+    signal: AbortSignal.timeout(7000),
+    headers: { 'User-Agent': 'PioneerHM86DController/2.0' },
+  });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const buf = Buffer.from(await r.arrayBuffer());
-  const contentType = r.headers.get('content-type') || 'image/png';
-  return { buf, contentType };
+  if (buf.length < 500) throw new Error('immagine vuota');
+  const kind = imageKind(buf);
+  if (!kind) throw new Error('contenuto non immagine');
+  return { buf, contentType: kind };
+}
+
+// --- Ricerca copertina online ----------------------------------------------
+
+function normalizeForMatch(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function artistMatches(a, b) {
+  const x = normalizeForMatch(a);
+  const y = normalizeForMatch(b);
+  if (!x || !y) return false;
+  return y.includes(x) || x.includes(y);
+}
+
+// iTunes Search API: nessuna chiave, copertine 600x600 modificando la URL.
+async function lookupItunesCover(artist, album, title) {
+  const terms = [];
+  if (artist && album) terms.push(artist + ' ' + album);
+  if (album) terms.push(album);
+  if (artist && title) terms.push(artist + ' ' + title);
+  if (title) terms.push(title);
+
+  for (const term of terms.slice(0, 2)) {
+    try {
+      const url = 'https://itunes.apple.com/search?media=music&entity=album&limit=8&term=' +
+        encodeURIComponent(term);
+      const r = await fetch(url, {
+        signal: AbortSignal.timeout(5000),
+        headers: { 'User-Agent': 'PioneerHM86DController/2.0' },
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const results = Array.isArray(j.results) ? j.results : [];
+      if (!results.length) continue;
+      // Preferisce un risultato dello stesso artista, altrimenti il primo.
+      const pick = results.find((x) => artistMatches(artist, x.artistName)) || results[0];
+      if (!pick || !pick.artworkUrl100) continue;
+      const art = pick.artworkUrl100.replace(/\/\d+x\d+(bb|sr)?\.(jpg|jpeg|png)$/i, '/600x600bb.$2');
+      return await fetchImage(art);
+    } catch (_) { /* prova il termine successivo */ }
+  }
+  return null;
+}
+
+// Deezer: seconda fonte, buona copertura per album recenti.
+async function lookupDeezerCover(artist, album) {
+  const q = [artist, album].filter(Boolean).join(' ');
+  if (!q) return null;
+  try {
+    const url = 'https://api.deezer.com/search/album?limit=5&q=' + encodeURIComponent(q);
+    const r = await fetch(url, {
+      signal: AbortSignal.timeout(6000),
+      headers: { 'User-Agent': 'PioneerHM86DController/2.0' },
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const results = Array.isArray(j.data) ? j.data : [];
+    const pick = results.find((x) => artistMatches(artist, x.artist && x.artist.name)) || results[0];
+    if (!pick) return null;
+    const art = pick.cover_xl || pick.cover_big || pick.cover_medium;
+    if (!art) return null;
+    return await fetchImage(art);
+  } catch (_) {
+    return null;
+  }
+}
+
+// Cover Art Archive (MusicBrainz): ultima risorsa, copre anche editoria
+// indipendente e dischi non presenti negli store.
+async function lookupCoverArtArchive(artist, album) {
+  if (!artist || !album) return null;
+  try {
+    const query = 'release:"' + album + '" AND artist:"' + artist + '"';
+    const url = 'https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=' +
+      encodeURIComponent(query);
+    const r = await fetch(url, {
+      signal: AbortSignal.timeout(7000),
+      headers: { 'User-Agent': 'PioneerHM86DController/2.0 (https://github.com/)' },
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const releases = Array.isArray(j.releases) ? j.releases : [];
+    for (const rel of releases) {
+      if (!rel || !rel.id) continue;
+      try {
+        return await fetchImage('https://coverartarchive.org/release/' + rel.id + '/front-500');
+      } catch (_) { /* release senza copertina: provo la successiva */ }
+    }
+  } catch (_) { /* rete non disponibile */ }
+  return null;
+}
+
+// Cache (positiva e negativa) delle ricerche online: evita di ripetere le
+// stesse chiamate ad ogni aggiornamento di stato della stessa traccia.
+const coverLookupCache = new Map();
+const COVER_CACHE_MS = 30 * 60 * 1000;
+const COVER_CACHE_MAX = 80;
+
+function lookupOnlineCover(artist, album, title) {
+  if (!ONLINE_COVER) return Promise.resolve(null);
+  const key = [artist, album, title].map(normalizeForMatch).join('|');
+  if (!key.replace(/\|/g, '')) return Promise.resolve(null);
+
+  const cached = coverLookupCache.get(key);
+  if (cached && Date.now() - cached.at < COVER_CACHE_MS) return cached.promise;
+
+  const entry = { at: Date.now(), promise: null };
+  entry.promise = (async () => {
+    // iTunes e Deezer in parallelo (risposte rapide); Cover Art Archive come
+    // ultima risorsa. `attempt` trasforma "nessun risultato" in reject, così
+    // Promise.any sceglie la prima fonte che trova davvero una copertina.
+    const attempt = (p) => p.then((r) => {
+      if (!r) throw new Error('nessuna copertina');
+      return r;
+    });
+    const logFound = (result) => {
+      client.logLine('out', 'Copertina online trovata per ' +
+        [artist, album || title].filter(Boolean).join(' - '));
+      return result;
+    };
+    try {
+      return logFound(await Promise.any([
+        attempt(lookupItunesCover(artist, album, title)),
+        attempt(lookupDeezerCover(artist, album)),
+      ]));
+    } catch (_) { /* nessuna delle due ha trovato l'album */ }
+    try {
+      const result = await lookupCoverArtArchive(artist, album);
+      if (result) return logFound(result);
+    } catch (_) { /* rete non disponibile */ }
+    return null;
+  })();
+  coverLookupCache.set(key, entry);
+  if (coverLookupCache.size > COVER_CACHE_MAX) {
+    coverLookupCache.delete(coverLookupCache.keys().next().value);
+  }
+  return entry.promise;
+}
+
+function sendArt(res, buf, contentType) {
+  res.set('Content-Type', contentType);
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.send(buf);
 }
 
 app.get('/api/art', async (req, res) => {
-  let url = client.state.albumArtUrl;
-  // Fallback to known device art URL if not provided via NJA message
-  if (!url || url.startsWith('data:')) {
-    const fallbackUrl = client.state.host + '/album_art.cgi';
-    if (!url) {
-      url = fallbackUrl;
-    }
+  const st = client.state;
+  if (!isPlaybackActive(st)) {
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).json({ error: 'nessuna riproduzione in corso' });
   }
-
   const version = String(req.query.v || '');
-  const key = url + '#' + version;
 
-  if (artCache.key === key && artCache.buf) {
-    res.set('Content-Type', artCache.contentType);
-    res.set('Cache-Control', 'public, max-age=31536000, immutable');
-    return res.send(artCache.buf);
+  // 1) URL NJA (solo http/https: i data: vengono usati direttamente dal browser).
+  const njaUrl = typeof st.albumArtUrl === 'string' && /^https?:\/\//i.test(st.albumArtUrl)
+    ? st.albumArtUrl
+    : null;
+
+  // 2) Endpoint HTTP del ricevitore. Nota: l'host è `client.host`, non
+  // `state.host` (che non esiste: prima il fallback puntava a "undefined").
+  const candidates = [];
+  if (njaUrl) candidates.push(njaUrl);
+  if (DEVICE_ART_INPUTS.includes(st.input)) {
+    const hostPart = /^https?:\/\//i.test(client.host) ? client.host : 'http://' + client.host;
+    candidates.push(hostPart + '/album_art.cgi?v=' + encodeURIComponent(version));
   }
+
+  // La chiave include i metadati della traccia: gli URL del dispositivo
+  // (es. /album_art.cgi) spesso non cambiano tra un brano e l'altro.
+  const trackKey = [st.artist, st.album, st.title].join('|');
+  const key = 'device:' + candidates.join('|') + '#' + version + '#' + trackKey;
+  if (artCache.key === key && artCache.buf) return sendArt(res, artCache.buf, artCache.contentType);
 
   let pending = artInflight.get(key);
   if (!pending) {
-    pending = fetchArt(url);
+    pending = (async () => {
+      for (const url of candidates) {
+        try {
+          const img = await fetchImage(url);
+          if (img) return img;
+        } catch (_) { /* prova la sorgente successiva */ }
+      }
+      return null;
+    })();
     artInflight.set(key, pending);
     pending.then(
       () => artInflight.delete(key),
@@ -348,18 +554,73 @@ app.get('/api/art', async (req, res) => {
     );
   }
 
+  let deviceArt = null;
   try {
-    const { buf, contentType } = await pending;
-    if (buf.length === 0) {
-      return res.status(404).json({ error: 'album art non disponibile (vuoto)' });
-    }
-    artCache = { key, buf, contentType };
-    res.set('Content-Type', contentType);
-    res.set('Cache-Control', 'public, max-age=31536000, immutable');
-    res.send(buf);
-  } catch (e) {
-    res.status(502).json({ error: 'album art non disponibile: ' + e.message });
+    deviceArt = await pending;
+  } catch (_) { /* nessuna copertina dal dispositivo */ }
+
+  if (deviceArt) {
+    artCache = { key, buf: deviceArt.buf, contentType: deviceArt.contentType };
+    return sendArt(res, deviceArt.buf, deviceArt.contentType);
   }
+
+  // 3) Ricerca online per artista + album/titolo.
+  const online = await lookupOnlineCover(st.artist, st.album, st.title);
+  if (online) {
+    artCache = { key, buf: online.buf, contentType: online.contentType };
+    return sendArt(res, online.buf, online.contentType);
+  }
+
+  res.set('Cache-Control', 'no-store');
+  return res.status(404).json({ error: 'album art non disponibile' });
+});
+
+// Il firmware non invia NJA spontaneamente ad ogni cambio traccia: la
+// copertina va richiesta esplicitamente, altrimenti resta quella precedente
+// (o il segnaposto). Il listener azzera l'art stantia e richiede NJA REQ.
+let lastArtTrackKey = null;
+let artRequestTimer = null;
+
+function requestDeviceArt(delay = 700) {
+  if (artRequestTimer) clearTimeout(artRequestTimer);
+  artRequestTimer = setTimeout(() => {
+    artRequestTimer = null;
+    if (!client.connected) return;
+    client.send('NJA', 'REQ');
+    // Secondo tentativo: il firmware può rispondere prima di aver letto i tag
+    // del nuovo brano (soprattutto in streaming).
+    const retry = setTimeout(() => {
+      if (client.connected) client.send('NJA', 'REQ');
+    }, 2500);
+    if (retry.unref) retry.unref();
+  }, delay);
+  if (artRequestTimer.unref) artRequestTimer.unref();
+}
+
+client.on('state', (s) => {
+  if (!DEVICE_ART_INPUTS.includes(s.input) || !isPlaybackActive(s)) {
+    // Fermo o in sola navigazione: butta via l'art precedente, così alla
+    // prossima riproduzione non riappare una copertina vecchia/sbagliata.
+    if (lastArtTrackKey !== null) {
+      lastArtTrackKey = null;
+      client.state.albumArtUrl = null;
+      client.state.albumArtVersion = (client.state.albumArtVersion || 0) + 1;
+      artCache = { key: null, buf: null, contentType: 'image/png' };
+    }
+    return;
+  }
+  const key = [s.input, s.title, s.artist, s.album, s.track].join('|');
+  if (key === lastArtTrackKey) return;
+  const hadTrack = lastArtTrackKey !== null;
+  lastArtTrackKey = key;
+
+  // Cambio traccia/sorgente: la copertina precedente non vale più.
+  if (hadTrack && (s.title || s.artist || s.album || s.track)) {
+    client.state.albumArtUrl = null;
+    client.state.albumArtVersion = (client.state.albumArtVersion || 0) + 1;
+    artCache = { key: null, buf: null, contentType: 'image/png' };
+  }
+  requestDeviceArt();
 });
 
 // ---------------------------------------------------------------------------
@@ -1001,6 +1262,23 @@ app.post('/api/command', async (req, res) => {
       if (ok) {
         client.emit('state', client.state);
         setTimeout(() => client.send('PMB', 'QSTN'), 300);
+      }
+      break;
+    }
+    case 'pBass': {
+      // P.BASS / Bass Enhancer (PBS): on / off / toggle.
+      const v = String(value === undefined ? 'toggle' : value).toLowerCase();
+      if (!['on', 'off', 'toggle'].includes(v)) {
+        return res.status(400).json({ error: 'pBass non valido (on/off)' });
+      }
+      const next = v === 'toggle'
+        ? (client.state.pBass === 'on' ? 'off' : 'on')
+        : v;
+      ok = client.send('PBS', next === 'on' ? '01' : '00');
+      if (ok) {
+        client.state.pBass = next;
+        client.emit('state', client.state);
+        setTimeout(() => client.send('PBS', 'QSTN'), 300);
       }
       break;
     }

@@ -27,16 +27,17 @@
 - 📻 **Source selection** grouped by category (local, wired inputs, network, wireless)
 - 📡 **Automatic device discovery** (UDP `ECNQSTN`): finds the receivers on the LAN and lets you switch to one in a click
 - 🧭 **Capability detection**: every panel appears only if the receiver actually answers that command
+- 🏷️ **Device model in header**: the model discovered via UDP `ECNQSTN` (e.g. `HM86D`) is shown in the top bar next to "Pioneer"; falls back to `HM86D` if the receiver does not answer discovery.
 - 🎚️ **Listening mode** selector (`LMD`: Stereo, Direct, Surround, Mono, Pure Audio…)
 - 📻 **FM / DAB tuner panel**: frequency, presets, seek and RDS display
-- 🔊 **Music Optimizer** and **Phase Matching Bass** toggles
+- 🔊 **Music Optimizer** and **Phase Matching Bass** toggles, plus a **P.BASS (Bass Enhancer)** On/Off selector
 - ▶️ **Transport controls** (play/pause/stop/next/prev) for USB, NET and the built-in CD player
 - ⏩ **Seek** (fast-forward / rewind) and **repeat / shuffle** for NET/USB and CD
 - 💿 **CD player support** with animated disc, track counter and MusicBrainz tracklists
 - 📋 **USB/NET tracklist browser** with folders, search and instant playback — **switch track even while another one is playing**
 - ⏻ **Power on from standby** with eISCP + Wake-on-LAN fallback
 - 🔁 **Self-healing connection**: TCP keepalive, stale-socket watchdog and automatic reconnect
-- 🖼️ **Album art** in real time (with placeholder when unavailable)
+- 🖼️ **Album art** in real time: device art, `folder.jpg`/`folder.png` via the receiver, or an automatic online lookup by artist/album (iTunes → Deezer → Cover Art Archive); placeholder when nothing is found
 - 🎤 **Lyrics lookup** for the current track (works for CD too, via MusicBrainz)
 - 🔊 **DAC digital filter** selector (Slow / Sharp / Short)
 - 🌙 **Sleep timer** and **dimmer** control
@@ -204,6 +205,8 @@ The HM86D does not report track number or playback time over eISCP. This app kee
 - USB/NET lists load automatically at startup and on reconnect (watchdog every 4s until complete).
 - Search filters by title and artist; the term persists across folders.
 - **Switching track while playing works**: when the receiver enters "playback" UI (after a track starts), the app sends `NTC LIST` first, then `NLA I<layer><index>----` with the correct layer, so the new track starts without stopping playback.
+- List navigation buttons: **← Back** (parent folder) and **↻ Refresh** (reload list). The Up/Down buttons have been removed; navigation is done by clicking folders and tracks.
+- **Layout**: the **Source** panel (source groups, network service, CD Info) is in the **left column** under the tracklist; the **System** panel (Sleep timer, Dimmer) is in the **right column** with Tone, Listening Mode and Tuner.
 - The navigation layer is tracked per list (`state.listLayer` / `item.layers`), never a hardcoded value; full XML lists are not requested while the device is playing (the firmware answers `unsupported at this moment`).
 - CD tracklist comes from a selected MusicBrainz release.
 
@@ -221,6 +224,7 @@ The HM86D does not report track number or playback time over eISCP. This app kee
 - **Listening mode** (`LMD`): Stereo, Direct, Surround, Mono, Pure Audio, Auto Surround — the current mode is read back from the device and refreshed on every poll.
 - **Tuner** (FM `24` / DAB `33`): the panel appears automatically with the tuned frequency, the current preset, tune up/down, preset up/down and the **RDS** display cycle (the receiver shows the radio text / program type on its own display).
 - **Music Optimizer** (`MOT`) and **Phase Matching Bass** (`PMB`) are shown as on/off toggles when the receiver supports them.
+- **P.BASS / Bass Enhancer** (`PBS`) is an On/Off switch placed under the DAC digital filter; it appears only when the receiver answers the `PBS` query.
 - **Seek** (`NTC FF` / `NTC REW`) and **repeat / shuffle** (`NTC REPEAT` / `NTC RANDOM`, `CCD REPEAT` / `CCD RANDOM`) are available for NET/USB and CD. The CD state is read back from `CST`; for NET/USB the firmware exposes no query, so the state shown is the last one set from the app.
 
 ### Power on from standby
@@ -272,9 +276,9 @@ exact eISCP traffic produced by the UI.
 |---|---|---|
 | `/api/state` | GET | Current device state + `sourceGroups` catalog + `listeningModes` / `networkServices` catalogs |
 | `/api/events` | GET | SSE stream (`status`, `state`, `log`, `nla`) |
-| `/api/command` | POST `{action, value}` | Generic commands (`power`, `volume`, `input`, `play`, `bass`, `treble`, `digitalFilter`, `listeningMode`, `musicOptimizer`, `phaseMatchingBass`, `tuner`, `tunerPreset`, `rds`, `seek`, `repeat`, `shuffle`, `firmware`, `sleep`, `dimmer`, `raw`). `power: "on"` while disconnected triggers Wake-on-LAN and replies `{ok:true, waking:true}` |
+| `/api/command` | POST `{action, value}` | Generic commands (`power`, `volume`, `input`, `play`, `bass`, `treble`, `digitalFilter`, `listeningMode`, `musicOptimizer`, `phaseMatchingBass`, `pBass`, `tuner`, `tunerPreset`, `rds`, `seek`, `repeat`, `shuffle`, `firmware`, `sleep`, `dimmer`, `raw`). `power: "on"` while disconnected triggers Wake-on-LAN and replies `{ok:true, waking:true}` |
 | `/api/discover` | GET | UDP discovery (`ECNQSTN`): receivers found on the LAN with model, host and port |
-| `/api/list/*` | various | USB/NET list navigation (`refresh`, `select`, `back`, `up`, `down`, `snapshot`). `select` accepts `{id, folder}`; it switches to list mode when the device is playing |
+| `/api/list/*` | various | USB/NET list navigation (`refresh`, `select`, `back`, `snapshot`). The UI exposes **Back** (parent folder) and **Refresh** (reload list); the Up/Down navigation buttons have been removed. `select` accepts `{id, folder}`; it switches to list mode when the device is playing |
 | `/api/cd/*` | various | MusicBrainz lookup/search/release, track alignment, tracklist durations |
 | `/api/lyrics` | GET | Lyrics proxy (multiple sources, first match) |
 | `/api/art` | GET | Album art proxy (avoids CORS/mixed-content) |
@@ -298,7 +302,7 @@ This controller is built for the **Pioneer X-HM86D**, but it can be used with ot
 - DAC digital filter: `DGF` (Slow / Sharp / Short)
 - Network playback status: `NST`, `NTI`, `NAT`, `NAL`, `NTR`, `NTM`
 - Album art: `NJA`
-- Optional extras (shown only if the device answers): `LMD` (listening mode), `MOT` (Music Optimizer), `PMB` (Phase Matching Bass), `TUN` / `PRS` (tuner), `FWV` (firmware)
+- Optional extras (shown only if the device answers): `LMD` (listening mode), `MOT` (Music Optimizer), `PMB` (Phase Matching Bass), `PBS` (P.BASS / Bass Enhancer switch), `TUN` / `PRS` (tuner), `FWV` (firmware)
 - Device discovery: UDP `ECNQSTN` (broadcast, port 60128)
 
 ### Optional (built-in CD player)
