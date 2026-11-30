@@ -275,3 +275,119 @@ public/index.html    pannelli tuner/ascolto/tone, seek-repeat-shuffle, discovery
 test/fake-eiscp.js   ricevitore finto per test senza hardware (NUOVO)
 docs/AI-PROGRESS.md  questo documento (NUOVO)
 ```
+
+## 12. Sessione recente — titolo/testo bloccati sul primo brano (USB/NET)
+
+### Sintomo
+
+Ascoltando tracce da USB (hard disk collegato) il Now Playing e i testi
+restavano fermi sul primo brano: il cambio traccia (manuale o automatico) non
+aggiornava né titolo né artista, quindi nemmeno la ricerca dei testi.
+
+### Causa
+
+La protezione contro la navigazione delle cartelle (`npSnapshot`) apriva una
+finestra di soli 500 ms alla transizione `NST=play` e poi bloccava ogni
+`NTI`/`NAT`/`NAL` per tutta la riproduzione. I metadati dei brani successivi
+(che il ricevitore invia spontaneamente al cambio traccia) venivano quindi
+scartati; le query `NTI/NAT/NAL QSTN` inviate dal timer arrivavano dopo che
+`npSnapshot` era già true e venivano scartate anche loro.
+
+### Soluzione
+
+- `eiscp.js`: rimossi `npCollecting`/`npSnapshot`/`npTitle`/`npArtist`/`npAlbum`.
+  Nuovo blocco esplicito `suppressNowPlaying(ms = 4000)` + `metadataSuppressed()`:
+  i metadati vengono ignorati solo nella finestra aperta quando l'app manda
+  comandi che cambiano la lista. Fuori da quella finestra titolo/artista/album
+  si aggiornano sempre (cambi traccia automatici inclusi).
+- `eiscp.js`: `refreshNowPlaying()` richiede `NTI/NAT/NAL QSTN` alla transizione
+  verso `play` (dopo 700 ms) e a ogni polling di 10 s, ma solo con UI non in
+  modalità lista (`listUiType !== '0'`), dove il `QSTN` descriverebbe la voce
+  evidenziata.
+- `server.js`: `client.suppressNowPlaying(4000)` in `/api/list/refresh`,
+  ingresso in cartella (`/api/list/select` con `folder:true`) e in
+  `withListMode()` (back/up/down).
+
+### Verifica
+
+- Test con ricevitore simulato (cambio traccia senza `NST=stop`, navigazione
+  lista): il vecchio codice restava su "Track 1", il nuovo passa a "Track 2" e
+  "Track 3" e ignora i metadati durante la navigazione.
+- `node --check eiscp.js`, `node --check server.js`: OK.
+- `npm test` (`test/now-playing.test.js`): verde.
+- App desktop ricompilata (`desktop/scripts/build-app.sh`) e installata in
+  `/Applications/Pioneer Controller.app`. Al primo tentativo il bundling del
+  `.dmg` è fallito su `hdiutil: couldn't unmount ... Risorsa occupata` (immagine
+  rimasta montata): l'`.app` era comunque già stato prodotto correttamente.
+
+## 13. Sessione recente — tracklist incompleta al primo avvio
+
+### Sintomo
+
+All'avvio la tracklist USB mostrava solo le prime 4 voci della pagina (le altre
+righe erano vuote); per vedere tutta la cartella bisognava premere ↻.
+
+### Causa
+
+`NLU` (`00060010`) allungava `state.listItems` con segnaposto vuoti fino al
+totale (16) e `NLS` calcolava `listComplete = items.length >= total`: con le sole
+4 righe NLS la lista risultava "completa" (4 titoli + 12 vuoti) e il watchdog
+smetteva di chiedere `NLA`. In più, all'avvio l'`NLA` dopo `NTC LIST` arrivava
+dopo soli 500 ms, mentre il firmware era ancora in UI riproduzione, e veniva
+rifiutata (`unsupported at this moment`); la risposta di errore emetteva anche
+`items: []`, rischiando di svuotare la lista nella UI.
+
+### Soluzione
+
+- `eiscp.js`: nuova `isListComplete(items, total)` → completa solo se tutte le
+  voci hanno un titolo; usata da `NLS` e `NLU`. `NLU` non crea più segnaposto
+  (memorizza `listIndex` e `listTotal`). `NLA` rifiutata non emette più una
+  lista vuota e non azzera quella corrente.
+- `server.js`: `requestFullList(true)` attende 900 ms dopo `NTC LIST`; il
+  watchdog, se la lista è vuota/parziale e `listUiType === '2'`, forza
+  `NTC LIST` (max 5 tentativi, reset a lista completa o al cambio sorgente)
+  prima di richiedere `NLA`, come fa il pulsante ↻.
+- `test/list-load.test.js`: verifica che NLS+NLU non marcino la lista completa,
+  che l'`NLA` rifiutata non la svuoti e che l'XML completo la riempia.
+
+### Sintomo aggiuntivo: titolo/artista che spariscono dopo la selezione
+
+Log reale del ricevitore durante la selezione di una traccia:
+
+```
+32.88  NTI "The Myth"            <- titolo corretto
+32.92  NAL ""                    <- album VUOTO (azzerava l'artista/album)
+32.94  NAT ""                    <- artista VUOTO
+33.98  NTI "01. The Myth.flac"   <- in lista il device manda il nome del file
+35.10  NTI "The Myth" / NAT "Down" / NAL "Volume V"   <- valori corretti (2 s dopo)
+```
+
+I valori vuoti azzeravano artista/album (e a volte il titolo): la chiave dei
+testi diventava tipo `" - the myth"`, quindi la ricerca non trovava nulla e il
+pannello restava "Lyrics not available".
+
+### Soluzione (metadati)
+
+- `eiscp.js`: `normalizeMeta()` tratta `''` e `N/A` come "nessun valore":
+  durante la riproduzione non azzerano più titolo/artista/album (da fermo
+  vengono invece puliti). `AUDIO_FILE_RE` scarta i titoli in formato nome file
+  (`01. Brano.flac`), che in modalità lista descrivono la voce evidenziata e
+  non il brano in ascolto.
+- `eiscp.js`: `refreshNowPlaying(force)` — con `force=true` la richiesta dei
+  metadati viene fatta anche in UI lista (serve dopo la selezione).
+- `server.js`: dopo la selezione di un brano e dopo skip/play vengono
+  richiesti i metadati a 1,2 s e 3 s (`refreshNowPlaying(true)`).
+- `test/now-playing.test.js`: nuovo test sui valori vuoti e sui nomi file.
+
+### Verifica
+
+- `npm test`: 2 test verdi; con il vecchio `eiscp.js` il test della lista fallisce
+  (16 voci, di cui 12 vuote, `listComplete = true`).
+- Prova dal vivo (ricevitore HM86D): app riaperta, la tracklist si carica da sola
+  al primo avvio con **10/10 voci valorizzate** e `listComplete = true`, senza
+  premere ↻ (`listItems` completo, `listUiType` `0`).
+- App desktop ricompilata e installata in `/Applications/Pioneer Controller.app`.
+
+
+
+

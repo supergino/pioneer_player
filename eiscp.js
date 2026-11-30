@@ -25,6 +25,38 @@ const EventEmitter = require('events');
 const DEFAULT_PORT = 60128;
 const CATEGORY = '1';
 
+// Una lista USB/NET è completa solo se il dispositivo ha dichiarato il totale
+// e ogni voce ha davvero un titolo. Attenzione: NLS carica solo la pagina
+// visibile (4 voci) e NLU allunga l'array con segnaposto vuoti, quindi la sola
+// lunghezza dell'array NON basta a considerare la lista completa.
+function isListComplete(items, total) {
+  if (!Array.isArray(items) || !items.length) return false;
+  if (!(Number(total) > 0) || items.length < Number(total)) return false;
+  return items.every((it) => !!(it && String(it.title || '').trim()));
+}
+
+// Estensioni dei file audio: quando il dispositivo è in modalità lista,
+// NTI/NAT/NAL descrivono la voce evidenziata e il titolo arriva come nome
+// del file ("01. Brano.flac") invece che come titolo del brano.
+const AUDIO_FILE_RE = /\.(flac|mp3|wav|aiff?|m4a|m4b|alac|dsf|wma|ogg|oga|aac|ape|opus|mp4|m4v|mpc)$/i;
+
+// Normalizza un metadato eISCP: '' e 'N/A' sono "nessun valore".
+function normalizeMeta(value) {
+  const v = String(value === undefined || value === null ? '' : value).trim();
+  if (!v || /^N\/?A$/i.test(v)) return null;
+  return v;
+}
+
+// Da un nome file ricava un titolo leggibile ("01. brano_artist.flac" →
+// "01. Brano artist"), usato come ultima risorsa quando il dispositivo
+// comunica solo il nome del file.
+function titleFromFilename(value) {
+  const base = String(value || '').replace(AUDIO_FILE_RE, '');
+  const words = base.replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return null;
+  return words.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 // ---------------------------------------------------------------------------
 // Packet building / parsing
 // ---------------------------------------------------------------------------
@@ -175,11 +207,6 @@ class EiscpClient extends EventEmitter {
       pBass: null,                // P.BASS / Bass Enhancer (PBS): 'on' | 'off'
       firmware: null,             // versione firmware (FWV)
       playStatus: null,           // 'stop' | 'play' | 'pause' | null
-      npCollecting: false,        // true per 500 ms dopo l'avvio del play: accetta NTI/NAT/NAL
-      npSnapshot: false,          // true dopo la finestra di raccolta: blocca NTI/NAT/NAL
-      npTitle: null,              // titolo del brano in riproduzione (protetto durante navigazione cartelle)
-      npArtist: null,             // artista del brano in riproduzione (protetto durante navigazione cartelle)
-      npAlbum: null,              // album del brano in riproduzione (protetto durante navigazione cartelle)
       title: null,
       artist: null,
       album: null,
@@ -237,6 +264,51 @@ class EiscpClient extends EventEmitter {
       supported: {},
     };
     this.log = [];
+    // Finestra in cui i metadati (NTI/NAT/NAL/NLT) vanno ignorati perché il
+    // ricevitore descrive la voce evidenziata nella lista e non il brano in
+    // riproduzione. Si attiva solo mentre si naviga la lista (vedi
+    // suppressNowPlaying), non durante la normale riproduzione: altrimenti un
+    // cambio traccia automatico non aggiornerebbe mai titolo/artista.
+    this.npBlockUntil = 0;
+  }
+
+  // Blocca per `ms` l'aggiornamento di titolo/artista/album. Da chiamare
+  // quando si inviano comandi di navigazione lista (NTC UP/DOWN/RETURN,
+  // ricarica lista o ingresso in cartella).
+  suppressNowPlaying(ms = 4000) {
+    this.npBlockUntil = Date.now() + ms;
+    return this.npBlockUntil;
+  }
+
+  // True se i metadati in arrivo descrivono la voce evidenziata della lista
+  // invece del brano in riproduzione e vanno quindi scartati.
+  metadataSuppressed() {
+    return Date.now() < (this.npBlockUntil || 0);
+  }
+
+  // Titolo della voce attualmente in riproduzione, se la lista caricata
+  // contiene la traccia corrente (NTR) con un titolo leggibile.
+  listTitleForCurrentTrack() {
+    const n = Number(this.state.track);
+    if (!n) return null;
+    const item = (this.state.listItems || [])[n - 1];
+    return item && String(item.title || '').trim() ? item.title : null;
+  }
+
+  // Richiede i metadati del brano in riproduzione. Il ricevitore NON li manda
+  // spontaneamente al cambio traccia automatico, quindi vanno richiesti
+  // periodicamente. L'unico caso in cui NON vanno richiesti è quando l'utente
+  // sta navigando la lista (metadataSuppressed=true), perché lì NTI/NAT/NAL
+  // descrivono la voce evidenziata e non il brano in ascolto.
+  refreshNowPlaying(force = false) {
+    if (!this.connected) return false;
+    if (this.metadataSuppressed()) return false;
+    // Se non siamo in play/pausa, non ha senso chiedere i metadati del brano.
+    if (this.state.playStatus !== 'play' && this.state.playStatus !== 'pause') return false;
+    this.send('NTI', 'QSTN');
+    this.send('NAT', 'QSTN');
+    this.send('NAL', 'QSTN');
+    return true;
   }
 
   setHost(host, port = DEFAULT_PORT) {
@@ -378,6 +450,12 @@ class EiscpClient extends EventEmitter {
       } else {
         this.send('NST', 'QSTN');
         this.send('NTR', 'QSTN');
+        // Sincronizzazione periodica dei metadati del brano in ascolto: se il
+        // firmware non invia NTI/NAT al cambio traccia (o li invia tardi) il
+        // titolo si riallinea comunque. refreshNowPlaying() non fa nulla
+        // mentre la lista è aperta, perché lì NTI/NAT descrivono la voce
+        // evidenziata e non il brano in riproduzione.
+        this.refreshNowPlaying();
       }
       if (this.state.input === '24' || this.state.input === '33') {
         // FM / DAB: frequenza e preset possono cambiare dal telecomando.
@@ -665,53 +743,69 @@ class EiscpClient extends EventEmitter {
       case 'NST':
         if (parameter.length) {
           const newStatus = PLAY_STATES[parameter[0]] || parameter[0];
-          const wasPlaying = this.state.playStatus === 'play' || this.state.playStatus === 'pause';
+          const previous = this.state.playStatus;
           this.state.playStatus = newStatus;
-          const isPlaying = newStatus === 'play' || newStatus === 'pause';
-          // Quando inizia la riproduzione di un nuovo brano (anche da pausa),
-          // apri una finestra di 500 ms in cui NTI/NAT/NAL possono aggiornare
-          // i metadati del brano in riproduzione. Dopo la finestra, la
-          // navigazione cartelle non può più sovrascrivere titolo/artista/album.
-          if (newStatus === 'play') {
-            this.npCollecting = true;
-            this.npSnapshot = false;
-            setTimeout(() => {
-              this.npCollecting = false;
-              this.npSnapshot = true;
-              if (this.connected) {
-                this.send('NTI', 'QSTN');
-                this.send('NAT', 'QSTN');
-                this.send('NAL', 'QSTN');
-              }
-            }, 500);
-          }
-          // Quando si ferma, sblocca completamente: la navigazione libera
-          // può aggiornare i metadati.
-          if (wasPlaying && !isPlaying) {
-            this.npCollecting = false;
-            this.npSnapshot = false;
-            this.npTitle = null;
-            this.npArtist = null;
-            this.npAlbum = null;
+          // All'avvio (o al cambio) della riproduzione il firmware può
+          // inviare i metadati in ritardo: se la UI non è ferma sulla lista
+          // (dove NTI/NAT/NAL descrivono la voce evidenziata) li richiediamo
+          // esplicitamente. Le risposte vengono accettate normalmente, quindi
+          // anche i cambi traccia automatici aggiornano titolo e artista.
+          if (newStatus === 'play' && previous !== 'play') {
+            setTimeout(() => this.refreshNowPlaying(true), 700);
           }
         }
         break;
       case 'NTI': {
-        // Durante la riproduzione attiva, dopo la finestra di raccolta (npSnapshot)
-        // non sovrascrivere i metadati con quelli della voce evidenziata nella
-        // navigazione cartelle. Durante npCollecting accetta l'aggiornamento.
-        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-          if (this.npSnapshot) {
-            break;
+        // Mentre si naviga la lista il ricevitore descrive la voce evidenziata
+        // e non il brano in ascolto: in quella finestra i metadati vanno
+        // ignorati. Fuori dalla navigazione (cambio traccia automatico o
+        // manuale) vanno sempre applicati.
+        if ((this.state.playStatus === 'play' || this.state.playStatus === 'pause') &&
+            this.metadataSuppressed()) {
+          break;
+        }
+        const title = normalizeMeta(parameter);
+        if (title === null) {
+          // Valore vuoto/N/A: durante la riproduzione NON azzerare il titolo
+          // (il device lo manda vuoto per qualche decimo di secondo dopo la
+          // selezione, prima di aver letto i tag del file).
+          const playing = this.state.playStatus === 'play' || this.state.playStatus === 'pause';
+          if (!playing) this.state.title = null;
+          break;
+        }
+        if (AUDIO_FILE_RE.test(title)) {
+          // Titolo in formato nome file: è la voce evidenziata della lista,
+          // non il brano in riproduzione. Si preferisce il titolo già noto,
+          // altrimenti quello della voce corrispondente della lista (serve NTR
+          // valido), e come ultima risorsa il nome file ripulito.
+          if (this.state.title) break;
+          const listed = this.listTitleForCurrentTrack();
+          if (listed) {
+            this.state.title = listed;
+          } else if (this.state.track) {
+            // NTR noto ma la lista non ha il titolo: ripuliamo il nome file.
+            this.state.title = titleFromFilename(title);
           }
+          // Se NTR sconosciuto (track nullo), NON accettare il nome file:
+          // aspettiamo NTI corretto dal polling.
+          break;
         }
-        const title = parameter.replace(/^N\/A$/, null);
-        if (title !== this.state.title) {
-          this.state.title = title;
+        // Se abbiamo un NTR valido e la lista carica, il titolo della lista
+        // è più affidabile di NTI (che in UI playback può essere stanco o
+        // riferirsi all'album/cartella).
+        const listedTitle = this.listTitleForCurrentTrack();
+        if (listedTitle && listedTitle !== this.state.title) {
+          // Manteniamo il titolo della lista, a meno che NTI non sia
+          // palesemente un titolo di brano (contiene caratteri non solo
+          // numerici/spazi/underscore e non è il titolo dell'album).
+          const looksLikeAlbum = /^(\d{4}\s[-]\s)?[\w\s]+(FLAC|MP3|WAV|DSD|album|bustle|hedgerow)/i.test(title);
+          if (!looksLikeAlbum) {
+            // NTI sembra un titolo valido: aggiorniamo (es. cambio traccia auto).
+            this.state.title = title;
+          }
+          break;
         }
-        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-          this.npTitle = this.state.title;
-        }
+        this.state.title = title;
         break;
       }
       case 'NJA': {
@@ -744,32 +838,32 @@ class EiscpClient extends EventEmitter {
         break;
       }
       case 'NAT':
-        // Durante la riproduzione attiva, dopo la finestra di raccolta (npSnapshot)
-        // non sovrascrivere l'artista con quello della voce evidenziata.
-        // Durante npCollecting accetta l'aggiornamento.
-        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-          if (this.npSnapshot) {
-            break;
-          }
+        // Come NTI: ignora solo durante la navigazione della lista.
+        if ((this.state.playStatus === 'play' || this.state.playStatus === 'pause') &&
+            this.metadataSuppressed()) {
+          break;
         }
-        this.state.artist = parameter.replace(/^N\/A$/, null);
-        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-          this.npArtist = this.state.artist;
+        const artist = normalizeMeta(parameter);
+        if (artist === null) {
+          const playing = this.state.playStatus === 'play' || this.state.playStatus === 'pause';
+          if (!playing) this.state.artist = null;
+          break;
         }
+        this.state.artist = artist;
         break;
       case 'NAL':
-        // Durante la riproduzione attiva, dopo la finestra di raccolta (npSnapshot)
-        // non sovrascrivere l'album con quello della voce evidenziata.
-        // Durante npCollecting accetta l'aggiornamento.
-        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-          if (this.npSnapshot) {
-            break;
-          }
+        // Come NTI: ignora solo durante la navigazione della lista.
+        if ((this.state.playStatus === 'play' || this.state.playStatus === 'pause') &&
+            this.metadataSuppressed()) {
+          break;
         }
-        this.state.album = parameter.replace(/^N\/A$/, null);
-        if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-          this.npAlbum = this.state.album;
+        const album = normalizeMeta(parameter);
+        if (album === null) {
+          const playing = this.state.playStatus === 'play' || this.state.playStatus === 'pause';
+          if (!playing) this.state.album = null;
+          break;
         }
+        this.state.album = album;
         break;
       case 'NTR': {
         // NET/USB Track Info: "<traccia corrente>/<tracce totali>"
@@ -777,8 +871,13 @@ class EiscpClient extends EventEmitter {
         const parts = parameter.split('/');
         const cur = (parts[0] || '').trim();
         const max = (parts[1] || '').trim();
-        this.state.track = /^\d+$/.test(cur) ? parseInt(cur, 10) : null;
-        this.state.trackTotal = /^\d+$/.test(max) ? parseInt(max, 10) : null;
+        if (/^\d+$/.test(cur)) {
+          this.state.track = parseInt(cur, 10);
+        }
+        // "----" o vuoto: NON azzerare track, il device sta solo leggendo i tag.
+        if (/^\d+$/.test(max)) {
+          this.state.trackTotal = parseInt(max, 10);
+        }
         break;
       }
       case 'CST': {
@@ -901,16 +1000,9 @@ class EiscpClient extends EventEmitter {
             this.state.listLayer = numberOfLayers;
           }
           if (cleanTitle && cleanTitle !== this.state.title) {
-            // Durante la riproduzione, NLT descrive il brano in riproduzione
-            // (non la lista): non sovrascrivere il titolo se c'è già uno snapshot.
-            if (this.state.playStatus === 'play' || this.state.playStatus === 'pause') {
-              if (this.npSnapshot) {
-                // snapshot già acquisito: non toccare il titolo
-              } else if (this.npCollecting) {
-                this.state.title = cleanTitle;
-                this.npTitle = this.state.title;
-              }
-            } else {
+            // Durante la riproduzione, NLT descrive l'album/cartella in riproduzione
+            // (non il brano): non sovrascrivere il titolo del brano che viene da NTI.
+            if (!(this.state.playStatus === 'play' || this.state.playStatus === 'pause')) {
               this.state.title = cleanTitle;
             }
           }
@@ -970,12 +1062,12 @@ class EiscpClient extends EventEmitter {
               layers: this.state.listLayer,
               selectable: true
             };
-            const complete = this.state.listTotal > 0 &&
-              this.state.listItems.length >= this.state.listTotal;
-            this.state.listComplete = complete;
+            const total = this.state.listTotal;
+            this.state.listComplete = isListComplete(this.state.listItems, total);
+            const complete = this.state.listComplete;
             this.emit('nla', {
               items: this.state.listItems,
-              total: this.state.listTotal,
+              total: total,
               complete: complete
             });
           }
@@ -998,25 +1090,16 @@ class EiscpClient extends EventEmitter {
         const numCode = parameter.substring(4, 8);
         const idx = parseInt(idxCode, 16);  // 0-based track index
         const total = parseInt(numCode, 16);  // total number of tracks
-        
-        // Initialize listItems array if not exists
+
         if (!this.state.listItems) {
           this.state.listItems = [];
         }
-        
-        // If this is a new total or we need to update, adjust the array
-        if (total > this.state.listItems.length) {
-          // Fill missing spots with placeholder
-          while (this.state.listItems.length < total) {
-            this.state.listItems.push({ title: "", selectable: true });
-          }
-        }
-        
-        // Store the index-position info
-        // We'll use the NLU to know how many tracks there are,
-        // but actual titles come from NLA/XML
-        this.state.listTotal = total;
-        const complete = this.state.listItems.length >= total;
+        // L'indice corrente non aggiunge voci: i titoli arrivano da NLS/NLA.
+        // Non vanno creati segnaposto vuoti, altrimenti la lista sembrerebbe
+        // completa solo perché l'array è lungo quanto il totale.
+        this.state.listIndex = isNaN(idx) ? this.state.listIndex : idx;
+        if (!isNaN(total)) this.state.listTotal = total;
+        const complete = isListComplete(this.state.listItems, this.state.listTotal);
         this.state.listComplete = complete;
         this.emit('nla', {
           items: this.state.listItems,
@@ -1073,12 +1156,17 @@ case 'NLA': {
       this.state.listItems = items;
       this.state.listTotal = total;
       this.state.listComplete = true;
+      this.emit('nla', {
+        items: items,
+        total: total,
+        complete: true
+      });
+    } else {
+      // Richiesta rifiutata (tipicamente "unsupported at this moment" mentre
+      // il dispositivo è in UI riproduzione): non svuotare la lista già
+      // caricata, altrimenti la UI perde le voci presenti.
+      this.logLine('<<', 'NLA rifiutata: la lista resta quella corrente');
     }
-    this.emit('nla', {
-      items: items,
-      total: total,
-      complete: this.state.listComplete === undefined ? true : this.state.listComplete
-    });
         }
         break;
       }

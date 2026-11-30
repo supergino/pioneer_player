@@ -148,12 +148,16 @@ function requestFullList(withListMode) {
   };
   if (withListMode) {
     // Porta il dispositivo in modalità lista, poi chiede l'intera lista.
+    // Il firmware impiega qualche centinaio di ms a uscire dall'UI
+    // riproduzione: con 500 ms la prima richiesta NLA veniva rifiutata e
+    // all'avvio restava solo la pagina NLS (4 voci).
+    client.suppressNowPlaying(3000);
     client.send('NTC', 'LIST');
-    setTimeout(ask, 500);
+    setTimeout(ask, 900);
   } else {
     ask();
   }
-  setTimeout(() => { listRequestPending = false; }, 1500);
+  setTimeout(() => { listRequestPending = false; }, 2600);
   return true;
 }
 
@@ -164,11 +168,31 @@ function scheduleFullList(delay, withListMode) {
 
 // Watchdog: finché la lista non è completa richiede NLA (senza NTC LIST, per
 // non spostare il cursore del dispositivo durante la navigazione).
+// Se però la lista è vuota o solo parziale e il firmware è in UI riproduzione
+// (dove rifiuta le richieste XML), si torna prima in modalità lista come fa
+// il pulsante ↻. I tentativi forzati sono limitati per non disturbare.
+let listForceAttempts = 0;
+const LIST_FORCE_MAX = 5;
+
 const listWatchdog = setInterval(() => {
-  if (!client.connected || !isListInput() || client.state.listComplete) return;
-  // In modalità riproduzione il firmware rifiuta le richieste XML complete:
-  // si evita di disturbare la riproduzione in corso.
-  if (client.state.listUiType === '2') return;
+  if (!client.connected || !isListInput()) return;
+  if (client.state.listComplete) {
+    listForceAttempts = 0;
+    return;
+  }
+  const items = client.state.listItems || [];
+  const total = Number(client.state.listTotal) || 0;
+  const loaded = items.filter((it) => it && String(it.title || '').trim()).length;
+  const partial = !items.length || (total > 0 && loaded < total);
+  if (client.state.listUiType === '2') {
+    if (partial && listForceAttempts < LIST_FORCE_MAX) {
+      listForceAttempts++;
+      client.logLine('out', 'Lista incompleta (' + loaded + '/' + total +
+        '): torno in modalità lista per ricaricarla');
+      requestFullList(true);
+    }
+    return;
+  }
   requestFullList(false);
 }, LIST_RETRY_MS);
 if (listWatchdog.unref) listWatchdog.unref();
@@ -180,6 +204,7 @@ client.on('state', (s) => {
     // Cambio sorgente: la nuova lista riparte dalla radice del servizio.
     client.state.listLayer = 1;
     client.state.listReqLayer = 1;
+    listForceAttempts = 0;
     if (LIST_INPUTS.includes(s.input)) scheduleFullList(1000, true);
   }
 });
@@ -1003,6 +1028,10 @@ app.post('/api/list/refresh', (req, res) => {
   // NLS non va inviato: restituisce solo le prime righe della pagina e può
   // sovrascrivere/azzerare la lista completa (vedi AGENTS §7).
   listRequestPending = false;
+  listForceAttempts = 0;
+  // La lista sta per essere ricaricata: mentre il dispositivo la rilegge
+  // invia i metadati della voce evidenziata, che non sono il brano in ascolto.
+  client.suppressNowPlaying(4000);
   requestFullList(true);
   res.json({ ok: true });
 });
@@ -1038,12 +1067,22 @@ app.post('/api/list/select', (req, res) => {
   // La lista sta per cambiare solo se si entra in una cartella: selezionando
   // un brano la lista visualizzata resta valida (niente "Caricamento…").
   client.state.listComplete = !isFolder;
+  // Entrando in una cartella il dispositivo aggiorna titolo/artista con la
+  // prima voce della nuova lista: non deve sovrascrivere il brano in ascolto.
+  if (isFolder) client.suppressNowPlaying(4000);
 
   const doSelect = () => {
     if (!client.connected) return;
     client.send('NLA', param);
     if (isFolder) client.state.listLayer = Math.min(255, layers + 1);
     setTimeout(() => { if (client.connected) client.send('NLT', 'QSTN'); }, 700);
+    // Dopo la selezione il firmware manda i metadati a scatti: prima il
+    // titolo (ma artista/albumo vuoti), poi i valori corretti. Si richiedono
+    // esplicitamente poco dopo per avere subito artista/albumo del brano.
+    if (!isFolder) {
+      setTimeout(() => client.refreshNowPlaying(true), 1200);
+      setTimeout(() => client.refreshNowPlaying(true), 3000);
+    }
     // In riproduzione il firmware risponde "unsupported" alle richieste XML:
     // l'XML completo si richiede solo per le cartelle e se la UI è in lista.
     setTimeout(() => {
@@ -1068,6 +1107,9 @@ app.post('/api/list/select', (req, res) => {
 // non vengono accettati: prima si riporta il dispositivo in modalità lista.
 function withListMode(fn) {
   if (!client.connected) return;
+  // Navigazione lista: il dispositivo descrive con NTI/NAT/NAL la voce
+  // evidenziata, non il brano in riproduzione.
+  client.suppressNowPlaying(4000);
   if (client.state.listUiType === '2') {
     client.send('NTC', 'LIST');
     setTimeout(fn, 500);
@@ -1206,6 +1248,12 @@ app.post('/api/command', async (req, res) => {
       } else {
         const mapNet = { play: 'PLAY', pause: 'PAUSE', stop: 'STOP', next: 'TRUP', prev: 'TRDN' };
         ok = client.send('NTC', mapNet[action]);
+        // Dopo una skip il firmware manda i metadati a scatti: si richiedono
+        // esplicitamente per avere artista/albumo del brano nuovo.
+        if (ok && (action === 'next' || action === 'prev' || action === 'play')) {
+          setTimeout(() => client.refreshNowPlaying(true), 1200);
+          setTimeout(() => client.refreshNowPlaying(true), 3000);
+        }
       }
       break;
     }
