@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0b0d">
-<title>Pioneer HM86D · Controller eISCP</title>
+<title>Pioneer HM86D · eISCP Controller</title>
 <style>
   :root {
     --bg: #08080a;
@@ -779,7 +779,7 @@
     <div class="top-actions">
       <span class="power-state" id="powerState">—</span>
       <span class="badge offline" id="badge"><span class="dot"></span><span id="badgeText">Connecting…</span></span>
-      <button class="power-btn" id="powerBtn" title="Accendi / Standby" disabled aria-label="Accendi o standby">
+      <button class="power-btn" id="powerBtn" title="Power on / Standby" disabled aria-label="Power on or standby">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>
         </svg>
@@ -834,7 +834,7 @@
           </div>
           <div class="cd-sync-hint">The receiver does not report the CD track number: the counter follows skips sent from the app. Use ± to realign it with the device display.</div>
           <div id="cdSelectedPanel">
-            <h3>Tracklist CD selezionata</h3>
+            <h3>Selected CD tracklist</h3>
             <div class="cd-selected-meta" id="cdSelectedMeta"></div>
             <div class="cd-duration-note" id="cdDurationNote"></div>
             <div id="cdSelectedTracks"></div>
@@ -947,13 +947,13 @@
       <section class="panel glass compact transport-panel">
         <div class="panel-head"><h2>Playback</h2></div>
         <div class="transport">
-          <button class="side-btn" id="prevBtn" title="Brano precedente" aria-label="Brano precedente" disabled>
+          <button class="side-btn" id="prevBtn" title="Previous track" aria-label="Previous track" disabled>
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6"/></svg>
           </button>
-          <button class="play-main" id="playBtn" title="Riproduci / Pausa" aria-label="Riproduci o pausa" disabled>
+          <button class="play-main" id="playBtn" title="Play / Pause" aria-label="Play or pause" disabled>
             <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
           </button>
-          <button class="side-btn" id="nextBtn" title="Brano successivo" aria-label="Brano successivo" disabled>
+          <button class="side-btn" id="nextBtn" title="Next track" aria-label="Next track" disabled>
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
           </button>
           <button class="stop-btn" id="stopBtn" title="Stop" aria-label="Stop" disabled>
@@ -979,15 +979,15 @@
           <span class="tuner-preset" id="tunerPreset">P—</span>
         </div>
         <div class="tuner-actions">
-          <button type="button" class="tuner-btn" id="tunerDown" title="Tune down" aria-label="Sintonizza giù">−</button>
-          <button type="button" class="tuner-btn" id="tunerUp" title="Tune up" aria-label="Sintonizza su">+</button>
+          <button type="button" class="tuner-btn" id="tunerDown" title="Tune down" aria-label="Tune down">−</button>
+          <button type="button" class="tuner-btn" id="tunerUp" title="Tune up" aria-label="Tune up">+</button>
         </div>
         <div class="tuner-actions">
-          <button type="button" class="tuner-btn wide" id="presetDown" title="Preset precedente">Preset −</button>
-          <button type="button" class="tuner-btn wide" id="presetUp" title="Preset successivo">Preset +</button>
+          <button type="button" class="tuner-btn wide" id="presetDown" title="Previous preset">Preset −</button>
+          <button type="button" class="tuner-btn wide" id="presetUp" title="Next preset">Preset +</button>
         </div>
         <div class="tuner-actions">
-          <button type="button" class="tuner-btn wide" id="rdsBtn" title="Cambia informazione RDS mostrata sul ricevitore">RDS</button>
+          <button type="button" class="tuner-btn wide" id="rdsBtn" title="Change the RDS information shown on the receiver display">RDS</button>
         </div>
         <div class="tuner-hint" id="tunerHint">—</div>
       </section>
@@ -1003,18 +1003,18 @@
         </div>
         <input type="range" id="volSlider" min="0" max="100" step="1" value="30" disabled aria-label="Volume">
         <div class="vol-buttons">
-          <button id="volDown" disabled aria-label="Volume giù">−</button>
-          <button id="volUp" disabled aria-label="Volume su">+</button>
+          <button id="volDown" disabled aria-label="Volume down">−</button>
+          <button id="volUp" disabled aria-label="Volume up">+</button>
         </div>
       </section>
 
       <section class="panel glass compact">
-        <div class="panel-head"><h2>Toni</h2></div>
+        <div class="panel-head"><h2>Tone</h2></div>
         <div class="knobs">
           <div class="knob-wrap">
             <div class="knob-label">Bass</div>
             <div class="knob" id="bassKnob" role="slider" tabindex="0"
-                 aria-label="Bassi" aria-valuemin="-10" aria-valuemax="10" aria-valuenow="0"
+                 aria-label="Bass" aria-valuemin="-10" aria-valuemax="10" aria-valuenow="0"
                  data-value="0" data-kind="bass">
               <svg class="knob-svg" viewBox="0 0 120 120" aria-hidden="true">
                 <circle class="knob-track" cx="60" cy="60" r="52" pathLength="100"/>
@@ -1029,7 +1029,7 @@
           <div class="knob-wrap">
             <div class="knob-label">Treble</div>
             <div class="knob" id="trebleKnob" role="slider" tabindex="0"
-                 aria-label="Alti" aria-valuemin="-10" aria-valuemax="10" aria-valuenow="0"
+                 aria-label="Treble" aria-valuemin="-10" aria-valuemax="10" aria-valuenow="0"
                  data-value="0" data-kind="treble">
               <svg class="knob-svg" viewBox="0 0 120 120" aria-hidden="true">
                 <circle class="knob-track" cx="60" cy="60" r="52" pathLength="100"/>
@@ -1047,7 +1047,7 @@
             <span class="dac-filter-label">DAC · Digital Filter</span>
             <span class="dac-filter-value" id="dacFilterValue">—</span>
           </div>
-          <div class="dac-options" id="dacOptions" role="group" aria-label="Filtro digitale DAC">
+          <div class="dac-options" id="dacOptions" role="group" aria-label="DAC digital filter">
             <button type="button" class="dac-option" data-dac="00" title="Smooth and fluid sound: softens high frequencies, ideal for voices, jazz and acoustic" disabled>Slow</button>
             <button type="button" class="dac-option" data-dac="01" title="Precise and defined sound (default): neutral and detailed profile" disabled>Sharp</button>
             <button type="button" class="dac-option" data-dac="02" title="Fast and dynamic attack: more rhythm, ideal for rock and electronics" disabled>Short</button>
@@ -1070,15 +1070,15 @@
 
       <section class="panel glass compact hidden" id="listeningPanel">
         <div class="panel-head">
-          <h2>Modalità di ascolto</h2>
+          <h2>Listening mode</h2>
           <span class="dac-filter-value" id="listeningValue">—</span>
         </div>
-        <select id="listeningSel" disabled aria-label="Modalità di ascolto"></select>
+        <select id="listeningSel" disabled aria-label="Listening mode"></select>
         <div class="dac-hint" id="listeningHint">—</div>
       </section>
 
       <section class="panel glass">
-        <div class="panel-head"><h2>Sistema</h2></div>
+        <div class="panel-head"><h2>System</h2></div>
         <div class="field">
           <label for="sleepSel">Sleep timer</label>
           <select id="sleepSel" disabled>
@@ -1112,7 +1112,7 @@
         <button id="saveHost">Save IP</button>
         <button id="diagBtn">Test</button>
         <button id="wolBtn">Wake-on-LAN</button>
-        <button id="discoverBtn">Trova ricevitore</button>
+        <button id="discoverBtn">Find receiver</button>
       </div>
       <div class="device-info" id="deviceInfo"></div>
       <div class="device-info" id="buildInfo"></div>
@@ -1401,7 +1401,7 @@ function currentSourceGroups(current) {
   if (!sourceGroups.length) {
     return [{
       id: 'all',
-      title: 'Sorgenti',
+      title: 'Sources',
       sources: orderedInputs(current).map(([code, label]) => ({ code, label })),
     }];
   }
@@ -1415,8 +1415,8 @@ function currentSourceGroups(current) {
   if (current && !known.has(current)) {
     groups.push({
       id: 'other',
-      title: 'Altre sorgenti',
-      hint: 'Segnalata dal dispositivo',
+      title: 'Other sources',
+      hint: 'Reported by the device',
       sources: [{ code: current, label: sourceLabel(current) }],
     });
   }
@@ -1521,7 +1521,7 @@ function renderListeningMode(st) {
   if (isCode && !sel.querySelector('option[value="' + current + '"]')) {
     const opt = document.createElement('option');
     opt.value = current;
-    opt.textContent = 'Modalità ' + current;
+    opt.textContent = 'Mode ' + current;
     sel.appendChild(opt);
   }
   if (isCode) sel.value = current;
@@ -1529,8 +1529,8 @@ function renderListeningMode(st) {
   const label = current ? (listeningModes[current] || current) : '—';
   $('listeningValue').textContent = label;
   $('listeningHint').textContent = current
-    ? 'Modalità attiva: ' + label + '.'
-    : 'Il ricevitore non ha comunicato la modalità di ascolto.';
+    ? 'Active mode: ' + label + '.'
+    : 'The receiver did not report the listening mode.';
 }
 
 function renderTuner(st) {
@@ -1547,9 +1547,9 @@ function renderTuner(st) {
 
   const hints = [];
   if (st.input === '33') {
-    hints.push('DAB: il servizio e le informazioni PTY restano sul display del ricevitore.');
+    hints.push('DAB: the service and PTY information stay on the receiver display.');
   }
-  hints.push('+/− = ricerca stazioni, Preset = memorie radio, RDS = dato mostrato sul display.');
+  hints.push('+/− = station search, Preset = radio memories, RDS = data shown on the display.');
   $('tunerHint').textContent = hints.join(' ');
 
   ['tunerUp', 'tunerDown', 'presetUp', 'presetDown', 'rdsBtn'].forEach((id) => {
@@ -1637,20 +1637,20 @@ function renderNetService(st) {
   const code = raw.slice(0, 2).toUpperCase();
   const name = networkServices[code] || raw;
   el.classList.remove('hidden');
-  el.innerHTML = 'Servizio di rete: <b>' + esc(name) + '</b>';
+  el.innerHTML = 'Network service: <b>' + esc(name) + '</b>';
 }
 
 function renderDeviceInfo(st) {
   const el = $('deviceInfo');
   if (!el) return;
   const parts = [];
-  if (st.deviceModel) parts.push('Modello <b>' + esc(st.deviceModel) + '</b>');
+  if (st.deviceModel) parts.push('Model <b>' + esc(st.deviceModel) + '</b>');
   if (st.firmware) parts.push('Firmware <b>' + esc(st.firmware) + '</b>');
   const supported = Object.keys(st.supported || {});
-  if (supported.length) parts.push('Comandi supportati: <b>' + supported.length + '</b>');
+  if (supported.length) parts.push('Supported commands: <b>' + supported.length + '</b>');
   el.innerHTML = parts.length
     ? parts.join(' · ')
-    : 'Modello e firmware non disponibili: il ricevitore potrebbe essere in standby.';
+    : 'Model and firmware unavailable: the receiver may be in standby.';
 }
 
 // Versione e data di build: permettono di capire se l'app in esecuzione
@@ -1703,7 +1703,7 @@ function renderStatus(s) {
   badge.className = 'badge';
   if (s.connected) {
     badge.classList.add('online');
-    text.textContent = 'Connesso';
+    text.textContent = 'Connected';
   } else if (s.connecting) {
     badge.classList.add('connecting');
     text.textContent = 'Connecting…';
@@ -1906,12 +1906,12 @@ function renderState(st) {
   const on = st.power === 'on';
   const pb = $('powerBtn');
   pb.classList.toggle('on', on);
-  if (!connected) pb.title = 'Accendi (Wake-on-LAN)';
-  else pb.title = on ? 'Spegni (standby)' : 'Accendi';
+  if (!connected) pb.title = 'Power on (Wake-on-LAN)';
+  else pb.title = on ? 'Power off (standby)' : 'Power on';
   if (!connected || !known) {
-    $('powerState').textContent = connected ? 'Lettura…' : 'Premi ⏻ · Wake-on-LAN';
+    $('powerState').textContent = connected ? 'Reading…' : 'Press ⏻ · Wake-on-LAN';
   } else {
-    $('powerState').textContent = on ? 'Acceso' : 'Standby';
+    $('powerState').textContent = on ? 'On' : 'Standby';
   }
 
   // Volume
@@ -2050,7 +2050,7 @@ function renderState(st) {
   const dacInfo = dacFilter ? (DAC_OPTIONS[dacFilter] || null) : null;
   if ($('dacFilterValue')) $('dacFilterValue').textContent = dacInfo ? dacInfo.label : '—';
   if ($('dacFilterHint')) {
-    $('dacFilterHint').textContent = dacInfo ? dacInfo.hint : 'Impostazione non disponibile.';
+    $('dacFilterHint').textContent = dacInfo ? dacInfo.hint : 'Setting not available.';
   }
 
   // Sleep / dimmer
@@ -2100,14 +2100,14 @@ $('powerBtn').addEventListener('click', async () => {
   const connected = !!(status && status.connected);
   if (connected) {
     const turningOff = state && state.power === 'on';
-    if (!turningOff) $('powerState').textContent = 'Accensione…';
+    if (!turningOff) $('powerState').textContent = 'Powering on…';
     command('power', turningOff ? 'off' : 'on');
     return;
   }
   $('powerState').textContent = 'Wake-on-LAN…';
   const data = await command('power', 'on');
   if (data && data.waking) {
-    toast('Magic packet inviato a ' + (data.mac || 'ricevitore') + ' · attendo la connessione');
+    toast('Magic packet sent to ' + (data.mac || 'receiver') + ' · waiting for connection');
   }
 });
 
@@ -2357,7 +2357,7 @@ $('sourcesGrid').addEventListener('click', (e) => {
 
 // --- Diagnostics ---------------------------------------------------------
 async function runDiag() {
-  $('diagOut').textContent = 'Test in corso…';
+  $('diagOut').textContent = 'Test running…';
   try {
     const r = await fetch('/api/diag');
     const d = await r.json();
@@ -2378,17 +2378,17 @@ async function runDiag() {
       const cls = d.analysis.level === 'ok' ? 'ok'
         : d.analysis.level === 'permission' ? 'warnc'
         : d.analysis.level === 'unreachable' ? 'warnc' : 'bad';
-      html += `<div class="${cls}" style="margin-top:8px"><span><b>Diagnosi</b></span><span>${d.analysis.message}</span></div>`;
+      html += `<div class="${cls}" style="margin-top:8px"><span><b>Diagnosis</b></span><span>${d.analysis.message}</span></div>`;
     }
 
     if (!d.tcp60128.ok) {
       if (d.tcp60128.error === 'ECONNREFUSED') {
-        html += '<div class="warnc"><span>Nota</span><span>Host raggiungibile ma porta 60128 chiusa: eISCP disabilitato o firmware in standby.</span></div>';
+        html += '<div class="warnc"><span>Note</span><span>Host reachable but port 60128 closed: eISCP disabled or firmware in standby.</span></div>';
       } else if (d.tcp60128.error === 'ETIMEDOUT') {
-        html += '<div class="warnc"><span>Nota</span><span>Timeout: IP errato, firewall o diversa subnet.</span></div>';
+        html += '<div class="warnc"><span>Note</span><span>Timeout: wrong IP, firewall or different subnet.</span></div>';
       }
-      html += '<div class="hint">Se il server è stato avviato da Cursor/VS Code/Terminale e ottieni <code>EHOSTUNREACH</code>, su macOS 15+ manca il permesso <b>Rete locale</b> per quell\'app: usa <code>./launch.sh</code> (avvia il server via launchd) oppure abilita l\'app in <i>Impostazioni di Sistema → Privacy e sicurezza → Rete locale</i>.</div>';
-      html += '<div class="hint">Se il ricevitore è in standby e non risponde alla rete, abilita sul dispositivo <b>Network Standby</b> e <b>Wake on LAN</b>: il pulsante ⏻ invia un magic packet e riprova la connessione.</div>';
+      html += '<div class="hint">If the server was started from Cursor/VS Code/Terminal and you get <code>EHOSTUNREACH</code>, on macOS 15+ the <b>Local Network</b> permission is missing for that app: use <code>./launch.sh</code> (starts the server via launchd) or enable the app in <i>System Settings → Privacy &amp; Security → Local Network</i>.</div>';
+      html += '<div class="hint">If the receiver is in standby and does not respond on the network, enable <b>Network Standby</b> and <b>Wake on LAN</b> on the device: the ⏻ button sends a magic packet and retries the connection.</div>';
     } else {
       html += '<div class="ok"><span>Status</span><span>eISCP port reachable: commands work.</span></div>';
     }
@@ -2399,7 +2399,7 @@ async function runDiag() {
       const lr = await fetch('/api/log');
       const logs = await lr.json();
       if (Array.isArray(logs) && logs.length) {
-        html += '<div class="hint" style="margin-top:10px"><b>Ultimi messaggi eISCP</b></div>';
+        html += '<div class="hint" style="margin-top:10px"><b>Latest eISCP messages</b></div>';
         html += '<pre class="diag-log">' + logs.slice(-15)
           .map((e) => (e.dir === 'out' ? '→ ' : '← ') + esc(e.text)).join('\n') + '</pre>';
       }
@@ -2425,20 +2425,20 @@ $('saveHost').addEventListener('click', async () => {
 
 $('wolBtn').addEventListener('click', async () => {
   await fetch('/api/wol', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  toast('Magic packet inviato');
+  toast('Magic packet sent');
 });
 
 // --- Discovery UDP (ECNQSTN): trova i ricevitori sulla rete locale ---------
 $('discoverBtn').addEventListener('click', async () => {
   const out = $('discoverOut');
   if (!out) return;
-  out.innerHTML = '<div class="hint">Ricerca dei ricevitori in corso…</div>';
+  out.innerHTML = '<div class="hint">Searching for receivers…</div>';
   try {
     const r = await fetch('/api/discover?timeout=2200');
     const d = await r.json();
     const devices = d.devices || [];
     if (!devices.length) {
-      out.innerHTML = '<div class="hint">Nessun ricevitore trovato. Verifica che sia acceso e sulla stessa rete.</div>';
+      out.innerHTML = '<div class="hint">No receiver found. Make sure it is powered on and on the same network.</div>';
       return;
     }
     const html = devices.map((dev) => {
@@ -2446,9 +2446,9 @@ $('discoverBtn').addEventListener('click', async () => {
       return `<div class="discover-item">
         <div>
           <div><b>${esc(dev.model || 'unknown')}</b></div>
-          <div class="meta">${esc(dev.host)}:${esc(dev.port)}${dev.area ? ' · ' + esc(dev.area) : ''}${current ? ' · attivo' : ''}</div>
+          <div class="meta">${esc(dev.host)}:${esc(dev.port)}${dev.area ? ' · ' + esc(dev.area) : ''}${current ? ' · active' : ''}</div>
         </div>
-        ${current ? '' : `<button type="button" data-host="${esc(dev.host)}" data-port="${esc(dev.port)}">Usa</button>`}
+        ${current ? '' : `<button type="button" data-host="${esc(dev.host)}" data-port="${esc(dev.port)}">Use</button>`}
       </div>`;
     }).join('');
     out.innerHTML = '<div class="discover-list">' + html + '</div>';
@@ -2463,14 +2463,14 @@ $('discoverBtn').addEventListener('click', async () => {
             body: JSON.stringify({ host, port }),
           });
           $('hostInput').value = host;
-          toast('Ricevitore attivo: ' + host);
+          toast('Receiver active: ' + host);
         } catch (e) {
-          toast('Errore: ' + e.message);
+          toast('Error: ' + e.message);
         }
       });
     });
   } catch (e) {
-    out.innerHTML = '<div class="hint">Errore durante la ricerca: ' + esc(e.message) + '</div>';
+    out.innerHTML = '<div class="hint">Search error: ' + esc(e.message) + '</div>';
   }
 });
 
@@ -2653,7 +2653,7 @@ function renderTrackList(items, total, complete) {
   const countEl = $("listSearchCount");
   if (countEl) {
     if (term) {
-      countEl.textContent = `${filtered.length} di ${items.length} risultato${filtered.length !== 1 ? 'i' : ''}`;
+      countEl.textContent = `${filtered.length} of ${items.length} result${filtered.length !== 1 ? 's' : ''}`;
       countEl.style.display = 'block';
     } else {
       countEl.style.display = 'none';
@@ -2707,7 +2707,7 @@ function renderTrackList(items, total, complete) {
       const icon = isFolder ? "📁" : "🎵";
       
       if (isFolder) {
-        html += `<div class="track-item track-item-folder${cls}" data-index="${idx}" data-id="${item.id}" data-folder="1" tabindex="0" role="button" aria-label="Apri cartella ${esc(title)}">
+        html += `<div class="track-item track-item-folder${cls}" data-index="${idx}" data-id="${item.id}" data-folder="1" tabindex="0" role="button" aria-label="Open folder ${esc(title)}">
           <span class="track-num">${icon}</span>
           <span class="track-title">${esc(title)}</span>
         </div>`;
@@ -2778,7 +2778,7 @@ function playTrackFromList(index) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: track.id, folder: false }),
     }).then((r) => r.json()).then((data) => {
-      toast("Passaggio a: " + track.title);
+      toast("Playing: " + track.title);
     }).catch((e) => {
       toast("Error: " + e.message);
     });
@@ -2881,7 +2881,7 @@ async function init() {
     // riconnessione (NLA + watchdog). Il browser si limita a seguirne lo
     // stato tramite `/api/list/snapshot` (avviato da syncListMode).
   } catch (e) {
-    toast('Impossibile contattare il server locale');
+    toast('Cannot reach the local server');
   }
   if (!snapshot) {
     connectEvents();
@@ -2996,8 +2996,8 @@ function renderCdResult(data) {
       <div class="cd-release-title">${esc(title)}</div>
       <div class="cd-release-meta">${esc(artist)} ${date ? "· " + date : ""} ${
       label ? "· " + esc(label) : ""
-    }${trackCount ? " · " + trackCount + " tracce" : ""}</div>`;
-    html += `<button class="cd-select-btn" data-release-id="${rel.id || ''}">Usa questa tracklist</button>`;
+    }${trackCount ? " · " + trackCount + " tracks" : ""}</div>`;
+    html += `<button class="cd-select-btn" data-release-id="${rel.id || ''}">Use this tracklist</button>`;
     if (tracks.length) {
       html += '<div style="margin-top:6px">';
       tracks.forEach((t, i) => {
@@ -3151,10 +3151,10 @@ function applyCdRelease(rel) {
   cdResult.querySelectorAll(".cd-select-btn").forEach((b) => {
     const isSel = (b.dataset.releaseId || '') === (rel.id || '');
     b.classList.toggle("selected", isSel);
-    b.textContent = isSel ? "✓ Selezionata" : "Usa questa tracklist";
+    b.textContent = isSel ? "✓ Selected" : "Use this tracklist";
   });
 
-  toast("Tracklist CD selezionata: " + title);
+  toast("CD tracklist selected: " + title);
 }
 
 function renderSelectedCd() {

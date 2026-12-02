@@ -6,6 +6,6 @@
        senza, l'app può ricevere EHOSTUNREACH quando prova a contattare il
        ricevitore Pioneer sulla LAN. -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Pioneer Controller si collega al ricevitore Pioneer/Onkyo sulla rete locale per controllarne alimentazione, volume, sorgenti e tracklist.</string>
+  <string>Pioneer Controller connects to the Pioneer/Onkyo receiver on the local network to control power, volume, sources and tracklist.</string>
 </dict>
 </plist>

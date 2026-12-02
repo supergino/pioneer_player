@@ -67,7 +67,7 @@ async function wakeReceiver() {
     client.reconnectNow();
     return result;
   } catch (e) {
-    client.logLine('out', 'WoL fallito: ' + e.message);
+    client.logLine('out', 'WoL failed: ' + e.message);
     throw e;
   }
 }
@@ -81,7 +81,7 @@ function powerOnAndVerify() {
   setTimeout(() => { if (client.connected) client.send('PWR', 'QSTN'); }, 800);
   setTimeout(async () => {
     if (client.state.power === 'on') return;
-    client.logLine('out', 'PWR 01 senza effetto: invio Wake-on-LAN e riprovo');
+    client.logLine('out', 'PWR 01 had no effect: sending Wake-on-LAN and retrying');
     try { await wakeOnLan(DEVICE_MAC, deviceBroadcast()); } catch (_) {}
     setTimeout(() => {
       if (client.connected) client.send('PWR', '01');
@@ -187,8 +187,8 @@ const listWatchdog = setInterval(() => {
   if (client.state.listUiType === '2') {
     if (partial && listForceAttempts < LIST_FORCE_MAX) {
       listForceAttempts++;
-      client.logLine('out', 'Lista incompleta (' + loaded + '/' + total +
-        '): torno in modalità lista per ricaricarla');
+      client.logLine('out', 'Incomplete list (' + loaded + '/' + total +
+        '): switching back to list mode to reload it');
       requestFullList(true);
     }
     return;
@@ -268,43 +268,43 @@ app.get('/api/events', (req, res) => {
 const SOURCE_GROUPS = [
   {
     id: 'local',
-    title: 'Sorgenti locali',
-    hint: 'Lettori integrati',
+    title: 'Local sources',
+    hint: 'Built-in players',
     sources: [
-      { code: '23', label: 'CD', action: 'input', desc: 'Lettore CD integrato: CD audio, CD-R/RW, MP3/WMA' },
-      { code: '29', label: 'USB anteriore', action: 'input', desc: 'USB frontale: FAT16/FAT32, FLAC, WAV, ALAC, AIFF, DSD' },
-      { code: '2A', label: 'USB posteriore', action: 'input', desc: 'USB posteriore: FAT16/FAT32, FLAC, WAV, ALAC, AIFF, DSD' },
-      { code: '24', label: 'FM', action: 'input', desc: 'Radio FM analogica con RDS' },
-      { code: '33', label: 'DAB/DAB+', action: 'input', desc: 'Radio digitale DAB/DAB+, senza fruscii' },
+      { code: '23', label: 'CD', action: 'input', desc: 'Built-in CD player: audio CD, CD-R/RW, MP3/WMA' },
+      { code: '29', label: 'Front USB', action: 'input', desc: 'Front USB: FAT16/FAT32, FLAC, WAV, ALAC, AIFF, DSD' },
+      { code: '2A', label: 'Rear USB', action: 'input', desc: 'Rear USB: FAT16/FAT32, FLAC, WAV, ALAC, AIFF, DSD' },
+      { code: '24', label: 'FM', action: 'input', desc: 'Analog FM radio with RDS' },
+      { code: '33', label: 'DAB/DAB+', action: 'input', desc: 'Digital DAB/DAB+ radio, without noise' },
     ],
   },
   {
     id: 'wired',
-    title: 'Ingressi audio',
-    hint: 'Collegamenti via cavo',
+    title: 'Audio inputs',
+    hint: 'Wired connections',
     sources: [
-      { code: '44', label: 'Ottico', action: 'input', desc: 'Ingresso ottico digitale: TV, console, lettore Blu-ray/DVD' },
-      { code: '41', label: 'Linea', action: 'input', desc: 'Ingresso analogico RCA: cassette, giradischi, lettore MP3' },
+      { code: '44', label: 'Optical', action: 'input', desc: 'Digital optical input: TV, console, Blu-ray/DVD player' },
+      { code: '41', label: 'Line', action: 'input', desc: 'Analog RCA input: cassettes, turntables, MP3 players' },
     ],
-    note: 'Questo modello non ha ingresso coassiale: usa l\'ottico per il segnale digitale.',
+    note: 'This model has no coaxial input: use the optical input for the digital signal.',
   },
   {
     id: 'network',
-    title: 'Rete e streaming',
-    hint: 'Connessione Internet',
+    title: 'Network and streaming',
+    hint: 'Internet connection',
     sources: [
-      { code: '2B', label: 'NET', action: 'input', desc: 'Menu di rete: Spotify, TIDAL, Deezer, Amazon Music, AirPlay, Chromecast, FlareConnect, DTS Play-Fi, Music Server, TuneIn' },
+      { code: '2B', label: 'NET', action: 'input', desc: 'Network menu: Spotify, TIDAL, Deezer, Amazon Music, AirPlay, Chromecast, FlareConnect, DTS Play-Fi, Music Server, TuneIn' },
     ],
-    note: 'I servizi di rete (Spotify, TIDAL, Deezer, Amazon Music, TuneIn, AirPlay, Chromecast built-in, FlareConnect, DTS Play-Fi, Music Server) si selezionano dal menu NET del ricevitore o si avviano direttamente dall\'app: il Pioneer riproduce dalla rete.',
+    note: 'Network services (Spotify, TIDAL, Deezer, Amazon Music, TuneIn, AirPlay, Chromecast built-in, FlareConnect, DTS Play-Fi, Music Server) are selected from the receiver NET menu or started directly from the app: the Pioneer plays from the network.',
   },
   {
     id: 'wireless',
-    title: 'Wireless e mobile',
+    title: 'Wireless and mobile',
     hint: 'Smartphone, tablet, computer',
     sources: [
-      { code: '2E', label: 'Bluetooth', action: 'input', desc: 'Abbinamento universale con smartphone o PC' },
+      { code: '2E', label: 'Bluetooth', action: 'input', desc: 'Universal pairing with a smartphone or PC' },
     ],
-    note: 'AirPlay e Chromecast si avviano dal dispositivo Apple/Android: il Pioneer passa automaticamente in rete.',
+    note: 'AirPlay and Chromecast are started from the Apple/Android device: the Pioneer automatically switches to the network.',
   },
 ];
 
@@ -504,7 +504,7 @@ function lookupOnlineCover(artist, album, title) {
       return r;
     });
     const logFound = (result) => {
-      client.logLine('out', 'Copertina online trovata per ' +
+      client.logLine('out', 'Online cover found for ' +
         [artist, album || title].filter(Boolean).join(' - '));
       return result;
     };
@@ -537,7 +537,7 @@ app.get('/api/art', async (req, res) => {
   const st = client.state;
   if (!isPlaybackActive(st)) {
     res.set('Cache-Control', 'no-store');
-    return res.status(404).json({ error: 'nessuna riproduzione in corso' });
+    return res.status(404).json({ error: 'no playback in progress' });
   }
   const version = String(req.query.v || '');
 
@@ -597,7 +597,7 @@ app.get('/api/art', async (req, res) => {
   }
 
   res.set('Cache-Control', 'no-store');
-  return res.status(404).json({ error: 'album art non disponibile' });
+  return res.status(404).json({ error: 'album art not available' });
 });
 
 // Il firmware non invia NJA spontaneamente ad ogni cambio traccia: la
@@ -750,20 +750,20 @@ async function cdSearchByArtistAlbum(artist, album) {
 app.get('/api/cd/lookup', async (req, res) => {
   const { discid } = req.query || {};
   if (!discid) {
-    return res.status(400).json({ error: 'discid richiesto' });
+    return res.status(400).json({ error: 'discid required' });
   }
   try {
     const data = await cdLookupByDiscId(discid);
     res.json(data);
   } catch (e) {
-    res.status(502).json({ error: 'MusicBrainz lookup fallito: ' + e.message });
+    res.status(502).json({ error: 'MusicBrainz lookup failed: ' + e.message });
   }
 });
 
 app.get('/api/cd/search', async (req, res) => {
   const { artist, album } = req.query || {};
   if (!artist && !album) {
-    return res.status(400).json({ error: 'artista o album richiesti' });
+    return res.status(400).json({ error: 'artist or album required' });
   }
 
   // Costruisce una query MusicBrainz flessibile: artista e/o album,
@@ -772,7 +772,7 @@ app.get('/api/cd/search', async (req, res) => {
     const data = await cdSearchByArtistAlbum(artist, album);
     res.json(data);
   } catch (e) {
-    res.status(502).json({ error: 'MusicBrainz search fallito: ' + e.message });
+    res.status(502).json({ error: 'MusicBrainz search failed: ' + e.message });
   }
 });
 
@@ -780,13 +780,13 @@ app.get('/api/cd/search', async (req, res) => {
 app.get('/api/cd/release', async (req, res) => {
   const { id } = req.query || {};
   if (!id) {
-    return res.status(400).json({ error: 'id release richiesto' });
+    return res.status(400).json({ error: 'release id required' });
   }
   try {
     const data = await cdReleaseById(id);
     res.json(data);
   } catch (e) {
-    res.status(502).json({ error: 'MusicBrainz release fallito: ' + e.message });
+    res.status(502).json({ error: 'MusicBrainz release failed: ' + e.message });
   }
 });
 
@@ -811,7 +811,7 @@ app.post('/api/cd/track', (req, res) => {
 app.post('/api/cd/tracklist', (req, res) => {
   const tracks = (req.body && req.body.tracks) || [];
   if (!Array.isArray(tracks)) {
-    return res.status(400).json({ error: 'tracks deve essere un array' });
+    return res.status(400).json({ error: 'tracks must be an array' });
   }
   const list = client.setCdTracklist(tracks);
   res.json({ ok: true, tracks: list.length });
@@ -862,7 +862,7 @@ app.get('/api/lyrics', async (req, res) => {
   const artist = req.query.artist || '';
   const title = req.query.title || '';
   if (!artist || !title) {
-    return res.status(400).json({ error: 'artist e title richiesti' });
+    return res.status(400).json({ error: 'artist and title required' });
   }
 
   const variants = [{ artist, title }, ...lyricVariants(artist, title)];
@@ -884,7 +884,7 @@ app.get('/api/lyrics', async (req, res) => {
       }
     }
   }
-  res.status(404).json({ error: 'Testo non trovato', artist, title });
+  res.status(404).json({ error: 'Lyrics not found', artist, title });
 });
 
 app.post('/api/host', async (req, res) => {
@@ -934,30 +934,30 @@ app.get('/api/diag', async (req, res) => {
   if (tcp.ok) {
     analysis = {
       level: 'ok',
-      message: 'Dispositivo raggiungibile: i comandi eISCP funzionano.' +
-        (underLaunchd ? ' Server avviato correttamente tramite launchd.' : ''),
+      message: 'Device reachable: eISCP commands work.' +
+        (underLaunchd ? ' Server correctly started via launchd.' : ''),
     };
   } else if (gateway && gateway.ok && !underLaunchd) {
     analysis = {
       level: 'permission',
       message:
-        'Il gateway (' + gatewayHost + ') risponde ma il dispositivo no. Su macOS 15/26/27 ' +
-        'l\'accesso alla "Rete locale" e\' bloccato per le app che ospitano il terminale ' +
-        '(Cursor, VS Code, ecc.). Avvia il server con ./launch.sh (usa launchd) oppure ' +
-        'concedi il permesso in Impostazioni di Sistema > Privacy e sicurezza > Rete locale.',
+        'The gateway (' + gatewayHost + ') responds but the device does not. On macOS 15/26/27 ' +
+        'access to the "Local Network" is blocked for apps that host the terminal ' +
+        '(Cursor, VS Code, etc.). Start the server with ./launch.sh (uses launchd) or ' +
+        'grant the permission in System Settings > Privacy & Security > Local Network.',
     };
   } else if (gateway && gateway.ok) {
     analysis = {
       level: 'unreachable',
       message:
-        'Il gateway (' + gatewayHost + ') è raggiungibile ma il dispositivo no: ' +
-        'controlla che il ricevitore sia acceso e che l\'IP ' + deviceHost + ' sia corretto.',
+        'The gateway (' + gatewayHost + ') is reachable but the device is not: ' +
+        'check that the receiver is powered on and that the IP ' + deviceHost + ' is correct.',
     };
   } else {
     analysis = {
       level: 'offline',
       message:
-        'Né il dispositivo né il gateway rispondono: rete assente, Wi-Fi diversa o IP errato.',
+        'Neither the device nor the gateway responds: no network, different Wi-Fi or wrong IP.',
     };
   }
 
@@ -1181,8 +1181,8 @@ app.post('/api/command', async (req, res) => {
         return res.status(502).json({
           error: 'Wake-on-LAN failed',
           detail: e.message,
-          hint: 'Il ricevitore non risponde e il magic packet non è partito. ' +
-            'Verifica che sia alimentato e collegato alla rete.',
+          hint: 'The receiver does not respond and the magic packet was not sent. ' +
+            'Check that it is powered and connected to the network.',
         });
       }
     }
@@ -1269,7 +1269,7 @@ app.post('/api/command', async (req, res) => {
       // Filtro digitale del DAC interno (DGF): 00 Slow, 01 Sharp, 02 Short.
       const v = String(value || '').toUpperCase();
       if (!['00', '01', '02'].includes(v)) {
-        return res.status(400).json({ error: 'digitalFilter non valido (00/01/02)' });
+        return res.status(400).json({ error: 'invalid digitalFilter (00/01/02)' });
       }
       ok = client.send('DGF', v);
       if (ok) setTimeout(() => client.send('DGF', 'QSTN'), 250);
@@ -1279,7 +1279,7 @@ app.post('/api/command', async (req, res) => {
       // Modalità di ascolto (LMD), es. 00 Stereo, 01 Direct.
       const v = String(value || '').toUpperCase();
       if (!/^[0-9A-F]{2}$/.test(v)) {
-        return res.status(400).json({ error: 'listeningMode non valido (codice esadecimale a 2 cifre)' });
+        return res.status(400).json({ error: 'invalid listeningMode (2-digit hexadecimal code)' });
       }
       ok = client.setListeningMode(v);
       if (ok) setTimeout(() => client.send('LMD', 'QSTN'), 300);
@@ -1317,7 +1317,7 @@ app.post('/api/command', async (req, res) => {
       // P.BASS / Bass Enhancer (PBS): on / off / toggle.
       const v = String(value === undefined ? 'toggle' : value).toLowerCase();
       if (!['on', 'off', 'toggle'].includes(v)) {
-        return res.status(400).json({ error: 'pBass non valido (on/off)' });
+        return res.status(400).json({ error: 'invalid pBass (on/off)' });
       }
       const next = v === 'toggle'
         ? (client.state.pBass === 'on' ? 'off' : 'on')
@@ -1334,7 +1334,7 @@ app.post('/api/command', async (req, res) => {
       // Sintonizzatore: up / down (ricerca), band (cambio banda), direct.
       const v = String(value || 'up').toLowerCase();
       const map = { up: 'UP', down: 'DOWN', band: 'BAND', direct: 'DIRECT' };
-      if (!map[v]) return res.status(400).json({ error: 'tuner: valore non valido (up/down/band/direct)' });
+      if (!map[v]) return res.status(400).json({ error: 'tuner: invalid value (up/down/band/direct)' });
       ok = client.send('TUN', map[v]);
       if (ok) {
         setTimeout(() => {
@@ -1352,10 +1352,10 @@ app.post('/api/command', async (req, res) => {
       else if (raw === 'down') param = 'DOWN';
       else if (/^\d+$/.test(raw)) {
         const n = Number(raw);
-        if (n < 1 || n > 40) return res.status(400).json({ error: 'tunerPreset: numero fuori range (1..40)' });
+        if (n < 1 || n > 40) return res.status(400).json({ error: 'tunerPreset: number out of range (1..40)' });
         param = hex2(n);
       }
-      if (!param) return res.status(400).json({ error: 'tunerPreset: valore non valido' });
+      if (!param) return res.status(400).json({ error: 'tunerPreset: invalid value' });
       ok = client.send('PRS', param);
       if (ok) setTimeout(() => client.send('PRS', 'QSTN'), 500);
       break;
@@ -1364,7 +1364,7 @@ app.post('/api/command', async (req, res) => {
       // RDS Information (RDS): 00 RT, 01 PTY, 02 TP, oppure UP per ciclare.
       const v = String(value === undefined ? 'up' : value).toUpperCase();
       if (!['00', '01', '02', 'UP'].includes(v)) {
-        return res.status(400).json({ error: 'rds: valore non valido (00/01/02/up)' });
+        return res.status(400).json({ error: 'rds: invalid value (00/01/02/up)' });
       }
       ok = client.send('RDS', v);
       break;
@@ -1374,7 +1374,7 @@ app.post('/api/command', async (req, res) => {
       // integrato non espone FF/REW tra i comandi CCD e le altre sorgenti
       // (tuner, ingressi analogici) non hanno un trasporto continuo.
       if (!MEDIA_INPUTS.includes(client.state.input)) {
-        return res.status(400).json({ error: 'La ricerca è disponibile solo per le sorgenti NET/USB' });
+        return res.status(400).json({ error: 'Search is only available for NET/USB sources' });
       }
       const v = String(value || 'forward').toLowerCase();
       const param = v === 'backward' || v === 'rew' ? 'REW' : 'FF';
@@ -1383,13 +1383,13 @@ app.post('/api/command', async (req, res) => {
     }
     case 'repeat':
       if (!REPEAT_INPUTS.includes(client.state.input)) {
-        return res.status(400).json({ error: 'Repeat non disponibile per questa sorgente' });
+        return res.status(400).json({ error: 'Repeat not available for this source' });
       }
       ok = client.toggleRepeat();
       break;
     case 'shuffle':
       if (!REPEAT_INPUTS.includes(client.state.input)) {
-        return res.status(400).json({ error: 'Shuffle non disponibile per questa sorgente' });
+        return res.status(400).json({ error: 'Shuffle not available for this source' });
       }
       ok = client.toggleShuffle();
       break;

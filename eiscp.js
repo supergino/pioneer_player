@@ -148,7 +148,7 @@ const LISTENING_MODES = {
 // Servizi di rete eISCP (NSV) usati dal ricevitore.
 const NETWORK_SERVICES = {
   '00': 'Music Server',
-  '01': 'Preferiti',
+  '01': 'Favorites',
   '02': 'vTuner',
   '03': 'SiriusXM',
   '04': 'Pandora',
@@ -499,8 +499,8 @@ class EiscpClient extends EventEmitter {
     if (!last) return;
     const silentMs = Date.now() - last;
     if (silentMs < 25000) return;
-    this.logLine('out', 'Nessuna risposta da ' + Math.round(silentMs / 1000) +
-      's: riconnessione');
+    this.logLine('out', 'No response for ' + Math.round(silentMs / 1000) +
+      's: reconnecting');
     try { this.socket.destroy(); } catch (_) {}
   }
 
@@ -556,7 +556,7 @@ class EiscpClient extends EventEmitter {
     st.cdElapsed = Math.max(0, remaining) / 1000;
     if (advanced) {
       this.emit('state', st);
-      this.logLine('out', 'CD: traccia ' + st.cdTrack + ' (avanzamento automatico)');
+      this.logLine('out', 'CD: track ' + st.cdTrack + ' (automatic advancement)');
     }
   }
 
@@ -1165,7 +1165,7 @@ case 'NLA': {
       // Richiesta rifiutata (tipicamente "unsupported at this moment" mentre
       // il dispositivo è in UI riproduzione): non svuotare la lista già
       // caricata, altrimenti la UI perde le voci presenti.
-      this.logLine('<<', 'NLA rifiutata: la lista resta quella corrente');
+      this.logLine('<<', 'NLA rejected: the list stays as it is');
     }
         }
         break;

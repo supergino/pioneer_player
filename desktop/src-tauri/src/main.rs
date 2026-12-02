@@ -106,7 +106,7 @@ fn main() {
             let ready = wait_for_server(port, Duration::from_secs(25));
             if !ready {
                 eprintln!(
-                    "Server non raggiungibile sulla porta {port}. Log: {}",
+                    "Server not reachable on port {port}. Log: {}",
                     log_dir.join("server.log").display()
                 );
             }
